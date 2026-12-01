@@ -77,6 +77,13 @@ it. Feedback so far is light and positive — testers were impressed — and **n
 defects or change requests have come out of the round**. Anything that does arrive
 goes in the KP-feedback section above.
 
+## Coming up (Dec 2026 – Jan 2027) — not yet specced
+
+- [ ] **Training PDFs** for the program team / employers.
+- [ ] **Video library on the site**, fed by a corpus of videos produced with Primer
+      (Rapideo's own tool). Needs a brainstorm → spec pass first: where the library
+      lives (public, admin, employer?), where the files are hosted, and who curates it.
+
 ## Before real team / employer use
 
 - [ ] **Custom SMTP for transactional email. BLOCKED on buying a sending domain
@@ -98,7 +105,12 @@ goes in the KP-feedback section above.
         context. We likely want both.
       - Either way it needs a **verified sending domain with DNS records**, which
         is the actual blocker.
-- [x] **Branded email templates in Supabase** — done 2026-09-22. All four pasted
+      - **2026-12-01: whether to buy the domain at all is now open.** Matt is
+        collecting feedback before deciding; nothing to wire until he does.
+- [x] **Branded email templates in Supabase** — done 2026-09-22, **polished and
+      re-pasted 2026-12-01 (#178)**: fluid width for phones, a same-browser warning
+      and raw link on the reset mail, and an undated footer. The rendered copies are
+      committed at `supabase/templates/`. All four pasted
       and verified after reload: **Reset password** + **Invite user**, on **both**
       impact-dev and impact-prod. Subjects are "Reset your Equus Internship
       Program password" and "You're invited: Equus Internship Program Employer
@@ -268,6 +280,12 @@ Recommended CLIs/integrations to de-friction the ops we hit during launch
 - [x] **Supabase MCP** — done 2026-09-11 (`.mcp.json`, PR #141): `supabase-dev`
       writable, `supabase-prod` `read_only=true` (OAuth `database:read` only, no
       `apply_migration`, read-only transactions). See CLAUDE.md → Supabase.
+- [x] **Dependency refresh + Dependabot tuning** — 2026-12-01. Merged #176, #179
+      (React Router 7.15→7.18, Vite 6.4.6), #183 (lint-staged 17) and #180
+      (vite-tsconfig-paths 6). Closed the lone majors that failed CI (#171 React
+      Router serve 8, #173 Vite 8, #181 ESLint 10) and added those families to the
+      ignore list (#177, #184). **Held: #182 `resend` 4→6**, pending the domain /
+      Resend decision.
 - [ ] **Netlify MCP server** — still open. Deploy inspection is still CLI-only
       (`netlify api getDeploy`, `netlify env:list`).
 - [ ] **Link the Supabase CLI** to both projects (`supabase link --project-ref
