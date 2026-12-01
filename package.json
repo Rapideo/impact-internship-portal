@@ -57,7 +57,7 @@
     "@vitest/ui": "^3.2.4",
     "dotenv": "^16.6.1",
     "drizzle-kit": "^0.31.11",
-    "eslint": "^9.39.4",
+    "eslint": "^10.16.0",
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^5.2.0",
     "globals": "^15.15.0",
