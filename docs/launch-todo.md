@@ -68,6 +68,15 @@ Already tracked: Whitaker display bug, favicon, survey "barriers" copy. Ordered 
 - [ ] **Autosave / drafts for long forms (L)** — never for the one-shot intern forms.
 - [ ] **Employer-to-employer connection / monthly check-in** — in-platform or a program process?
 
+## Tester round on staging (autumn 2026) — status as of 2026-12-01
+
+After the Equus rename closed (2026-09-22), Matt sent the program team the staging
+link (`staging--impact-portal-app.netlify.app`) with the Quick Start PDF
+(`docs/quick-start-guide/Equus-Portal-Quick-Start-Guide.pdf`). Everyone looked at
+it. Feedback so far is light and positive — testers were impressed — and **no new
+defects or change requests have come out of the round**. Anything that does arrive
+goes in the KP-feedback section above.
+
 ## Before real team / employer use
 
 - [ ] **Custom SMTP for transactional email. BLOCKED on buying a sending domain
