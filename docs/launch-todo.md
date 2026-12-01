@@ -9,7 +9,7 @@ for how the pipeline works and `CLAUDE.md` for current infra state.
 ## Client punchlist 9.11.26 (Koehler Partners / IMPACT program team)
 
 The client's list, received 2026-09-11; the original file lives outside this public repo
-(`C:\Projects\impact-client-docs\`). Status is tracked here.
+(`client-docs/` in this repo — **gitignored**, moved in-tree 2026-09-22). Status is tracked here.
 
 | # | Item | Status |
 |---|---|---|
@@ -67,6 +67,15 @@ Already tracked: Whitaker display bug, favicon, survey "barriers" copy. Ordered 
       matters.
 - [ ] **Autosave / drafts for long forms (L)** — never for the one-shot intern forms.
 - [ ] **Employer-to-employer connection / monthly check-in** — in-platform or a program process?
+
+## Tester round on staging (autumn 2026) — status as of 2026-12-01
+
+After the Equus rename closed (2026-09-22), Matt sent the program team the staging
+link (`staging--impact-portal-app.netlify.app`) with the Quick Start PDF
+(`docs/quick-start-guide/Equus-Portal-Quick-Start-Guide.pdf`). Everyone looked at
+it. Feedback so far is light and positive — testers were impressed — and **no new
+defects or change requests have come out of the round**. Anything that does arrive
+goes in the KP-feedback section above.
 
 ## Before real team / employer use
 
