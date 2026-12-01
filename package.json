@@ -76,7 +76,7 @@
     "@netlify/vite-plugin-react-router": "^4.0.0",
     "@react-router/node": "^7.18.7",
     "@react-router/serve": "^7.18.7",
-    "@sentry/react-router": "^10.75.0",
+    "@sentry/react-router": "^11.20.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.119.2",
     "drizzle-orm": "^0.45.4",
