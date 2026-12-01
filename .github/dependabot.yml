@@ -45,6 +45,10 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: vite
         update-types: ["version-update:semver-major"]
+      # Added 2026-12-01 after #181: ESLint 10 fails npm ci against the current
+      # typescript-eslint and plugin set. Planned work, like the others.
+      - dependency-name: eslint
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: "/"
