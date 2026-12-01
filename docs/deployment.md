@@ -93,9 +93,9 @@ Supabase Dashboard -> Authentication -> Email Templates:
   - Subject: `You're invited: Equus Internship Program Employer Portal`
   - Body (HTML): paste from `invite-template.html` above.
 
-The exact HTML pasted on 2026-09-22 is committed at
+The HTML that belongs in both dashboards is committed at
 `supabase/templates/reset-password.html` and `supabase/templates/invite-user.html`
-as a record of what is live in both dashboards. They are rendered output, not a
+as a record of what should be live. They are rendered output, not a
 source — edit `app/emails/`, re-render, and overwrite these two files in the same
 change. `supabase/config.toml` does not reference them, so `supabase start`
 ignores them.

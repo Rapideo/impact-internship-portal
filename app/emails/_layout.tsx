@@ -33,6 +33,11 @@ export interface EmailLayoutArgs {
 /**
  * Branded HTML wrapper. Email-safe inline styles only — no external CSS.
  * Navy header strip + white card body + canvas footer.
+ *
+ * The card is FLUID up to 600px (width:100% + max-width) so phones do not
+ * shrink or side-scroll it. Outlook desktop ignores max-width, hence the
+ * conditional 600px wrapper table around it. The footer carries no year: a
+ * template pasted into Supabase is frozen, and a dated footer goes stale.
  */
 export function emailLayout({ previewText, bodyHtml }: EmailLayoutArgs): string {
   return `<!DOCTYPE html>
@@ -47,7 +52,8 @@ export function emailLayout({ previewText, bodyHtml }: EmailLayoutArgs): string 
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#EFF1F5;">
       <tr>
         <td align="center" style="padding:32px 16px;">
-          <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;background:#ffffff;border:1px solid #D6DAE3;border-radius:8px;overflow:hidden;">
+          <!--[if mso]><table role="presentation" width="600" align="center" cellspacing="0" cellpadding="0" border="0"><tr><td><![endif]-->
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:600px;background:#ffffff;border:1px solid #D6DAE3;border-radius:8px;overflow:hidden;">
             <tr>
               <td style="background:#051028;padding:22px 28px;" align="left">
                 <img src="${EMAIL_LOGO_URL}" width="180" height="41" alt="Equus Workforce Solutions" style="display:block;border:0;outline:none;text-decoration:none;width:180px;height:41px;font-family:'Archivo Black', Arial, sans-serif;font-size:16px;letter-spacing:0.04em;color:#ffffff;" />
@@ -62,11 +68,12 @@ export function emailLayout({ previewText, bodyHtml }: EmailLayoutArgs): string 
               </td>
             </tr>
             <tr>
-              <td style="background:#EFF1F5;color:#5B6376;padding:18px 28px;font-size:12px;font-family:'IBM Plex Mono', Courier, monospace;">
-                &copy; 2026 Equus / Indiana &middot; This message was sent from a transactional address; please do not reply.
+              <td style="background:#EFF1F5;color:#5B6376;padding:18px 28px;font-size:12px;line-height:1.5;">
+                Equus Internship Program &middot; This is an automated message; please do not reply.
               </td>
             </tr>
           </table>
+          <!--[if mso]></td></tr></table><![endif]-->
         </td>
       </tr>
     </table>

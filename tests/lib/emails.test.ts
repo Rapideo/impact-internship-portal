@@ -44,6 +44,17 @@ describe('emailLayout', () => {
     expect(html).not.toMatch(/class="/);
   });
 
+  it('is fluid up to 600px so phones do not shrink or side-scroll it', () => {
+    expect(html).toContain('width:100%;max-width:600px');
+    // Outlook desktop ignores max-width; the conditional wrapper pins it to 600.
+    expect(html).toContain('<!--[if mso]><table role="presentation" width="600"');
+  });
+
+  it('carries no year in the footer — a pasted template would go stale', () => {
+    expect(html).not.toMatch(/&copy;|©|20\d\d/);
+    expect(html).not.toContain('monospace');
+  });
+
   it('hides the preview text from the rendered body', () => {
     expect(html).toContain('Preview');
     expect(html).toContain('display:none');
@@ -80,6 +91,18 @@ describe('renderPasswordReset', () => {
   it('is wrapped in the branded layout', () => {
     expect(mail.html).toContain(EMAIL_LOGO_URL);
     expect(mail.html).toContain(GREEN);
+  });
+
+  it('warns that the link only works in the requesting browser (PKCE)', () => {
+    expect(mail.html).toContain('same browser');
+    expect(mail.text).toContain('same browser');
+  });
+
+  it('shows the raw link under the button for clients that block buttons', () => {
+    const url = 'https://example.test/auth/callback?next=/auth/reset';
+    expect(mail.html).toContain(`>${url}</a>`);
+    // button href + fallback href + fallback link text
+    expect(mail.html.split(url).length - 1).toBe(3);
   });
 });
 

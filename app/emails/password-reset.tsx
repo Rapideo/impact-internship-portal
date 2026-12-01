@@ -30,8 +30,15 @@ export function renderPasswordReset(args: PasswordResetArgs): RenderedEmail {
           Reset password &rarr;
         </a>
       </p>
-      <p style="margin:0;font-size:13px;color:#5B6376;">
-        This link expires in 1 hour. If you didn't request a reset, you can safely ignore this email — your password won't change.
+      <p style="margin:0 0 8px;font-size:13px;color:#5B6376;">
+        Open this link in the <strong>same browser</strong> you used to request the reset — it won't work in a different browser or on a different device. It expires in 1 hour.
+      </p>
+      <p style="margin:0 0 8px;font-size:13px;color:#5B6376;">
+        If you didn't request a reset, you can safely ignore this email — your password won't change.
+      </p>
+      <p style="margin:16px 0 0;font-size:13px;color:#5B6376;">
+        Button not working? Copy and paste this link into your browser:<br />
+        <a href="${escapeHtml(args.resetUrl)}" style="color:#153A98;word-break:break-all;">${escapeHtml(args.resetUrl)}</a>
       </p>
     `;
   const text = `Password reset.
@@ -40,7 +47,10 @@ We received a request to reset the password for your ${args.programName} account
 
 Reset link: ${args.resetUrl}
 
-This link expires in 1 hour. If you didn't request a reset, you can ignore this email.
+Open this link in the same browser you used to request the reset — it won't work in a
+different browser or on a different device. It expires in 1 hour.
+
+If you didn't request a reset, you can ignore this email.
 `;
   return {
     subject,
