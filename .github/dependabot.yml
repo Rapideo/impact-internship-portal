@@ -49,6 +49,12 @@ updates:
       # typescript-eslint and plugin set. Planned work, like the others.
       - dependency-name: eslint
         update-types: ["version-update:semver-major"]
+      # Added 2026-12-01 after #186/#187: Vitest 5 fails npm ci, and vitest and
+      # @vitest/* must move together. Planned work.
+      - dependency-name: vitest
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@vitest/*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: "/"
