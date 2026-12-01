@@ -36,6 +36,15 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: typescript
         update-types: ["version-update:semver-major"]
+      # Added 2026-12-01 after #171 and #173. React Router's packages must move
+      # together (a lone @react-router/serve 8 fails npm ci with ERESOLVE), and
+      # Vite 8 breaks typecheck and the chooser e2e specs. Both are planned work.
+      - dependency-name: react-router
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@react-router/*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: vite
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: "/"
