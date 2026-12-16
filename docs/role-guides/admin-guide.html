@@ -1,0 +1,679 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Equus Portal — Admin Quick Start</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="guide.css" />
+  </head>
+  <body>
+    <!-- ============ COVER ============ -->
+    <section class="page cover">
+      <div>
+        <img class="wordmark" src="logo-reverse.svg" alt="Equus Workforce Solutions" />
+        <div class="tagline">Expand Your Opportunities</div>
+      </div>
+      <div>
+        <div class="green-rule"></div>
+        <h1>Admin<br />Quick&nbsp;Start</h1>
+        <div class="sub">
+          For Equus program staff who run the Internship Portal: setting up employers and cohorts,
+          adding interns and issuing their IDs, recording assessments and outcomes, and managing
+          who can sign in.
+        </div>
+      </div>
+      <div class="meta">
+        <div>Audience<b>Program Staff</b></div>
+        <div>Covers<b>Setup · Interns · Assessments · Users</b></div>
+        <div>Version<b>December 2026</b></div>
+      </div>
+    </section>
+
+    <!-- ============ 01 — SIGN IN & ORIENT ============ -->
+    <section class="page">
+      <div class="sec-head">
+        <span class="sec-num">01</span>
+        <div>
+          <div class="eyebrow">Getting in</div>
+          <h2>Signing in &amp; finding your way</h2>
+        </div>
+      </div>
+
+      <p class="lead">
+        The portal follows each intern from intake, through competency assessments and their own
+        reflections, to employment outcomes at 90 and 180 days. As an admin you can see and manage
+        all of it, for every employer.
+      </p>
+
+      <ol class="steps">
+        <li>Go to <code>impact-portal-app.netlify.app</code> and select the green <strong>Admin Sign In</strong> button.</li>
+        <li>Enter your <strong>email</strong> and <strong>password</strong>. Forgotten it? Use <strong>Recover password</strong> and open the emailed link in the same browser you requested it from.</li>
+        <li>You land on <strong>Home</strong>. Select <strong>Logout</strong> at the top right when you're done.</li>
+      </ol>
+
+      <div class="two">
+        <div>
+          <div class="frame"><img src="screenshots/admin-home.png" alt="Admin home" style="height: 2.9in" /></div>
+          <div class="caption">Home — the program at a glance</div>
+        </div>
+        <div class="mini">
+          <p>
+            <span class="pill">Home</span><span class="pill">Interns</span><span class="pill">Assessments</span><span class="pill">Reports</span><span class="pill">Settings</span>
+          </p>
+          <ul class="clean">
+            <li><strong>Home</strong> — active cohorts, active interns, 90-day outcomes and the latest submissions.</li>
+            <li><strong>Interns</strong> — the roster, and each intern's full record.</li>
+            <li><strong>Assessments</strong> — start a competency assessment or exit survey for an intern.</li>
+            <li><strong>Reports</strong> — program charts, filterable by employer and cohort.</li>
+            <li><strong>Settings</strong> — employers, users, assessment questions, phases, participation factors and program info.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3 class="sub">Who uses the portal</h3>
+      <div class="role-grid">
+        <div class="role">
+          <span class="tag">Admin</span>
+          <h3>Program staff</h3>
+          <p>You. Full access to every employer, cohort, intern, assessment, report and account.</p>
+        </div>
+        <div class="role">
+          <span class="tag">Employer</span>
+          <h3>Partner organizations</h3>
+          <p>One sign-in per employer. They see only their own cohorts and interns, and submit competency assessments and exit surveys.</p>
+        </div>
+        <div class="role">
+          <span class="tag">Intern</span>
+          <h3>No account</h3>
+          <p>Interns never sign in. They enter their Intern ID, employer and cohort, and submit three one-time reflections.</p>
+        </div>
+      </div>
+
+      <div class="callout callout--note">
+        <span class="label">This is the live system</span>
+        Everything you enter here is real program data. To practice or to train someone, use the
+        separate test site and the Quick Start &amp; Testing Guide instead.
+      </div>
+    </section>
+
+    <!-- ============ 02 — EMPLOYERS, ROLES, COHORTS ============ -->
+    <section class="page">
+      <div class="sec-head">
+        <span class="sec-num">02</span>
+        <div>
+          <div class="eyebrow">Setup</div>
+          <h2>Employers, roles &amp; cohorts</h2>
+        </div>
+      </div>
+
+      <p class="lead">
+        Interns live inside cohorts, and cohorts belong to employers. Build that structure first,
+        in <strong>Settings → Employers</strong>.
+      </p>
+      <p>
+        <span class="pill pill--cyan">Employer</span> → <span class="pill pill--cyan">Role</span>
+        → <span class="pill pill--cyan">Cohort</span> → <span class="pill pill--cyan">Intern</span>
+      </p>
+
+      <div class="two">
+        <div>
+          <div class="frame frame--lg"><img src="screenshots/admin-employer-detail.png" alt="Employer detail page" /></div>
+          <div class="caption">An employer — contact, cohorts and roles</div>
+        </div>
+        <div>
+          <ol class="steps">
+            <li><strong>Add the employer.</strong> Settings → Employers → <strong>+ New Employer</strong>. Enter the name and the contact's details.</li>
+            <li><strong>Add a role.</strong> Open the employer, then <strong>+ New Role</strong>: the kind of placement they offer, such as “Welder Trainee”.</li>
+            <li><strong>Add a cohort.</strong> <strong>+ New Cohort</strong>: a group of interns in one role over a date range. Choose its role, dates and the <strong>phases</strong> that apply.</li>
+            <li><strong>Give the employer a sign-in</strong> (optional). See below.</li>
+          </ol>
+          <div class="callout callout--tip">
+            <span class="label">Phases come first</span>
+            A cohort can only use phases that already exist. Check
+            <strong>Settings → Assessment Phases</strong> before creating your first cohort.
+          </div>
+        </div>
+      </div>
+
+      <h3 class="sub">Giving an employer a sign-in</h3>
+      <div class="two">
+        <div class="mini">
+          <p>
+            At the bottom of the employer's page, <strong>Account access</strong> shows whether
+            they have an account. Enter the contact's email and select
+            <strong>Send Invite</strong>. They get an email with a link to choose a password.
+          </p>
+          <p>
+            Each employer has <strong>one</strong> account. If the invitation doesn't arrive,
+            create the account with a password instead (section 08) and pass the password on by
+            phone.
+          </p>
+          <p>
+            An employer doesn't need an account at all: you can submit their assessments for
+            them (section 05).
+          </p>
+        </div>
+        <div>
+          <div class="frame"><img class="pos-100" src="screenshots/admin-employer-detail.png" alt="Account access panel" style="height: 2.0in" /></div>
+          <div class="caption">Account access, at the bottom of the employer page</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 03 — ADD AN INTERN ============ -->
+    <section class="page">
+      <div class="sec-head">
+        <span class="sec-num">03</span>
+        <div>
+          <div class="eyebrow">Interns</div>
+          <h2>Adding an intern &amp; issuing their ID</h2>
+        </div>
+      </div>
+
+      <p class="lead">
+        The portal stores <strong>no intern names</strong>. When you save a new intern it assigns
+        an <strong>Intern ID</strong>, and that ID is the only way anyone, including you, can find
+        that person in the portal afterwards.
+      </p>
+
+      <div class="two">
+        <div>
+          <div class="frame"><img src="screenshots/admin-intern-new.png" alt="New intern form" style="height: 2.95in" /></div>
+          <div class="caption">Interns → New Intern</div>
+        </div>
+        <div>
+          <ol class="steps">
+            <li>Go to <strong>Interns</strong> and select <strong>+ New Intern</strong>.</li>
+            <li>Choose the <strong>Employer</strong>, then the <strong>Cohort</strong>. The role fills in from the cohort.</li>
+            <li>Enter the <strong>Start Date</strong> (and End Date if known).</li>
+            <li>Under <strong>Entry Assessment</strong>, tick any participation factors and add notes.</li>
+            <li>Select <strong>Save Changes</strong> and confirm.</li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="frame"><img class="pos-70" src="screenshots/admin-intern-issued.png" alt="Intern ID issued" style="height: 2.3in" /></div>
+      <div class="caption">Straight after saving: the Intern ID, with a Copy button</div>
+
+      <div class="callout callout--note">
+        <span class="label">Do this before you leave the page</span>
+        <strong>1.</strong> Write the ID next to the intern's name in your program roster, which
+        you keep outside the portal. <strong>2.</strong> Give the ID to the intern, on their card.
+        The portal cannot tell you whose ID is whose later, so a missed entry here means a record
+        nobody can match to a person.
+      </div>
+
+      <div class="cols">
+        <div class="mini">
+          <h3 class="sub" style="margin-top: 2px">Locked once saved</h3>
+          <p>
+            The Intern ID, employer, cohort and role can't be changed. If an intern was put in the
+            wrong cohort, delete the record and create a new one; they will get a new ID.
+          </p>
+        </div>
+        <div class="mini">
+          <h3 class="sub" style="margin-top: 2px">About the ID</h3>
+          <p>
+            It looks like <code>IMP-26-0417</code>: the middle two digits are the start year. IDs
+            are never reused, even after an intern is deleted.
+          </p>
+        </div>
+        <div class="mini">
+          <h3 class="sub" style="margin-top: 2px">Keep notes free of personal detail</h3>
+          <p>
+            Participation factors describe the effect on taking part, not the cause. Keep notes
+            the same way, and never write a name in them.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 04 — THE INTERN RECORD ============ -->
+    <section class="page">
+      <div class="sec-head">
+        <span class="sec-num">04</span>
+        <div>
+          <div class="eyebrow">Interns</div>
+          <h2>The intern record &amp; employment outcomes</h2>
+        </div>
+      </div>
+
+      <p class="lead">
+        Everything about one intern is on one page. Find them in <strong>Interns</strong> by
+        searching for their Intern ID or cohort, and open the record.
+      </p>
+
+      <div class="two">
+        <div>
+          <div class="frame"><img src="screenshots/admin-intern-detail.png" alt="Intern record" style="height: 6.6in" /></div>
+          <div class="caption">One intern, top to bottom</div>
+        </div>
+        <div>
+          <table class="ref">
+            <thead>
+              <tr>
+                <th style="width: 40%">Section</th>
+                <th>What you do there</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Internship Details</strong></td>
+                <td>Correct the start and end dates.</td>
+              </tr>
+              <tr>
+                <td><strong>Entry Assessment</strong></td>
+                <td>Update participation factors and notes.</td>
+              </tr>
+              <tr>
+                <td><strong>Intern Self-Assessments</strong></td>
+                <td>See which of the three reflections are in, and open each to read it.</td>
+              </tr>
+              <tr>
+                <td><strong>Evaluations</strong></td>
+                <td>Open competency assessments and the exit survey.</td>
+              </tr>
+              <tr>
+                <td><strong>Employment Details</strong></td>
+                <td>Record 90- and 180-day outcomes.</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <h3 class="sub">Recording employment outcomes</h3>
+          <ol class="steps">
+            <li>At 90 days after placement, confirm whether the intern is employed.</li>
+            <li>Open their record and tick <strong>Employed at 90 days</strong>. Add a note: employer, role, start date.</li>
+            <li>At 180 days, do the same with <strong>Still employed at 180 days</strong>.</li>
+            <li>Select <strong>Save Changes</strong>.</li>
+          </ol>
+          <p class="mini">
+            These two ticks drive the employment numbers on Home and Reports, so an unticked box
+            reads as “not employed”.
+          </p>
+
+          <div class="callout callout--note">
+            <span class="label">An intern made a mistake in a reflection</span>
+            Interns can't resubmit. Open the reflection from their record and delete it; they can
+            then submit that one again with the same ID.
+          </div>
+          <div class="callout callout--tip">
+            <span class="label">Delete Intern</span>
+            Removes the intern from every list and report. Use it for records created in error,
+            not for interns who have finished.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 05 — ASSESSMENTS ============ -->
+    <section class="page">
+      <div class="sec-head">
+        <span class="sec-num">05</span>
+        <div>
+          <div class="eyebrow">Assessments</div>
+          <h2>Competency assessments &amp; exit surveys</h2>
+        </div>
+      </div>
+
+      <p class="lead">
+        Employers with a sign-in submit these themselves. For everyone else, you enter them
+        <strong>on the employer's behalf</strong> from the ratings they send you.
+      </p>
+
+      <div class="cols">
+        <div>
+          <div class="frame"><img class="pos-70" src="screenshots/admin-assessments.png" alt="Assessments page" style="height: 2.5in" /></div>
+          <div class="caption">Assessments — pick the type, then the intern</div>
+        </div>
+        <div>
+          <div class="frame"><img class="pos-100" src="screenshots/admin-competency-new.png" alt="Competency form" style="height: 2.5in" /></div>
+          <div class="caption">The competency form</div>
+        </div>
+      </div>
+
+      <table class="ref">
+        <thead>
+          <tr>
+            <th style="width: 22%">Form</th>
+            <th style="width: 20%">When</th>
+            <th style="width: 18%">Who submits</th>
+            <th>Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Competency assessment</strong></td>
+            <td>Each phase</td>
+            <td>Employer or admin</td>
+            <td>One per phase. Rated Emerging / Developing / Ready. Stays editable.</td>
+          </tr>
+          <tr>
+            <td><strong>Exit employer survey</strong></td>
+            <td>End of internship</td>
+            <td>Employer or admin</td>
+            <td>One per intern. Stays editable.</td>
+          </tr>
+          <tr>
+            <td><strong>Personal Goals</strong></td>
+            <td>First weeks</td>
+            <td>Intern</td>
+            <td rowspan="3">One submission each, locked once submitted. You read them on the intern's record.</td>
+          </tr>
+          <tr>
+            <td><strong>Midpoint Reflection</strong></td>
+            <td>Midpoint</td>
+            <td>Intern</td>
+          </tr>
+          <tr>
+            <td><strong>Participant Feedback</strong></td>
+            <td>End of internship</td>
+            <td>Intern</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3 class="sub">Entering a competency assessment</h3>
+      <ol class="steps">
+        <li>Go to <strong>Assessments</strong> → <strong>Begin Competency</strong> and pick the intern by ID.</li>
+        <li>Choose the <strong>Phase</strong>. The list shows only the phases chosen for that intern's cohort.</li>
+        <li>Rate each item and add notes, then <strong>Submit Assessment</strong> and confirm.</li>
+      </ol>
+
+      <div class="cols">
+        <div class="callout callout--tip" style="margin: 6px 0">
+          <span class="label">How the questions are put together</span>
+          Each form combines three layers: the <strong>Professional Competencies</strong> every
+          intern is rated on, the skills for that <strong>role</strong>, and any items added for
+          that <strong>one intern</strong>. You edit all three in Settings → Assessments.
+        </div>
+        <div class="callout callout--note" style="margin: 6px 0">
+          <span class="label">Nothing is saved until you submit</span>
+          The forms don't keep drafts. Have the employer's ratings in front of you and finish in
+          one sitting. To correct a submitted one, open it from the intern's record and edit it.
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 06 — REPORTS ============ -->
+    <section class="page">
+      <div class="sec-head">
+        <span class="sec-num">06</span>
+        <div>
+          <div class="eyebrow">Reports</div>
+          <h2>Reading the reports</h2>
+        </div>
+      </div>
+
+      <p class="lead">
+        <strong>Reports</strong> turns the records into program metrics. Start program-wide, then
+        use <strong>Viewing</strong> to narrow every chart to one employer, or one cohort.
+      </p>
+
+      <div class="frame"><img src="screenshots/admin-reports.png" alt="Reports dashboard" style="height: 5.6in" /></div>
+      <div class="caption">Program reports</div>
+
+      <table class="ref">
+        <thead>
+          <tr>
+            <th style="width: 30%">Chart</th>
+            <th>What it tells you</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Employment Outcomes</strong></td>
+            <td>The share of interns ticked as employed at 90 and at 180 days.</td>
+          </tr>
+          <tr>
+            <td><strong>Assessment Completion</strong></td>
+            <td>How many interns have each type of assessment in. A low bar is your chase list.</td>
+          </tr>
+          <tr>
+            <td><strong>Participation Factors</strong></td>
+            <td>How often each factor was recorded at intake. An intern counts under “no factors identified” only if nothing else is ticked for them.</td>
+          </tr>
+          <tr>
+            <td><strong>Submissions Over Time</strong></td>
+            <td>Activity over the last eight weeks.</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="mini" style="color: var(--muted)">
+        Employers see the same dashboard, limited to their own organization.
+      </p>
+    </section>
+
+    <!-- ============ 07 — SETTINGS ============ -->
+    <section class="page">
+      <div class="sec-head">
+        <span class="sec-num">07</span>
+        <div>
+          <div class="eyebrow">Settings</div>
+          <h2>Phases, factors &amp; questions</h2>
+        </div>
+      </div>
+
+      <p class="lead">
+        These lists shape the forms everyone else fills in. They rarely change, and a change
+        applies across the whole program, so agree it with the team first.
+      </p>
+
+      <div class="cols">
+        <div>
+          <div class="frame"><img src="screenshots/admin-phases.png" alt="Assessment phases" style="height: 1.4in" /></div>
+          <div class="caption">Assessment Phases</div>
+        </div>
+        <div>
+          <div class="frame"><img src="screenshots/admin-factors.png" alt="Participation factors" style="height: 1.4in" /></div>
+          <div class="caption">Participation Factors</div>
+        </div>
+        <div>
+          <div class="frame"><img src="screenshots/admin-questions.png" alt="Assessment question sets" style="height: 1.4in" /></div>
+          <div class="caption">Assessments (question sets)</div>
+        </div>
+      </div>
+
+      <table class="ref">
+        <thead>
+          <tr>
+            <th style="width: 26%">Settings area</th>
+            <th style="width: 37%">What it is</th>
+            <th>Good to know</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Assessment Phases</strong></td>
+            <td>The program-wide list of points at which competency is assessed.</td>
+            <td>Each cohort picks which of these apply to it.</td>
+          </tr>
+          <tr>
+            <td><strong>Participation Factors</strong></td>
+            <td>The checklist on every intern's Entry Assessment, each with a short description.</td>
+            <td>Word them as effects on taking part, never as personal circumstances.</td>
+          </tr>
+          <tr>
+            <td><strong>Assessments</strong></td>
+            <td>The questions on all five forms: the three intern reflections, the exit survey and the competency rubric.</td>
+            <td>The competency rubric has program-wide, per-role and per-intern questions.</td>
+          </tr>
+          <tr>
+            <td><strong>Program Info</strong></td>
+            <td>The program and organization name, and contact email and phone.</td>
+            <td>Keep the contact details current.</td>
+          </tr>
+          <tr>
+            <td><strong>Employers</strong></td>
+            <td>Employers, their roles and cohorts.</td>
+            <td>Section 02.</td>
+          </tr>
+          <tr>
+            <td><strong>Users</strong></td>
+            <td>Who can sign in.</td>
+            <td>Section 08.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="callout callout--note">
+        <span class="label">Before you edit a question</span>
+        A change takes effect straight away, for everyone. Make changes between cohorts rather than
+        part-way through one, so every intern in a cohort answers the same set.
+      </div>
+    </section>
+
+    <!-- ============ 08 — USERS ============ -->
+    <section class="page">
+      <div class="sec-head">
+        <span class="sec-num">08</span>
+        <div>
+          <div class="eyebrow">Settings</div>
+          <h2>Managing who can sign in</h2>
+        </div>
+      </div>
+
+      <p class="lead">
+        <strong>Settings → Users</strong> lists every admin and employer account, with its status:
+        Active, Invited or Deactivated. Interns never appear here; they have no accounts.
+      </p>
+
+      <div class="two">
+        <div>
+          <div class="frame"><img class="pos-100" src="screenshots/admin-users-new.png" alt="New user form" style="height: 2.75in" /></div>
+          <div class="caption">Settings → Users → New User</div>
+        </div>
+        <div>
+          <h3 class="sub" style="margin-top: 0">Creating an account</h3>
+          <ol class="steps">
+            <li>Select <strong>+ New User</strong> and enter the person's <strong>email</strong>.</li>
+            <li>Choose the <strong>role</strong>: Admin or Employer. For an employer, pick which one.</li>
+            <li>Choose how they get in: <strong>Set a password now</strong> (at least 8 characters, which you pass on to them), or <strong>Send invite email</strong>.</li>
+            <li>Select <strong>Create User</strong>.</li>
+          </ol>
+        </div>
+      </div>
+
+      <table class="ref">
+        <thead>
+          <tr>
+            <th style="width: 26%">To…</th>
+            <th>Do this (Users → Manage)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Change a role or employer</strong></td>
+            <td>Change it and save. It takes effect the next time that person signs in.</td>
+          </tr>
+          <tr>
+            <td><strong>Re-send an invitation</strong></td>
+            <td>Select <strong>Resend invite</strong> on an account still showing Invited.</td>
+          </tr>
+          <tr>
+            <td><strong>Block someone temporarily</strong></td>
+            <td><strong>Deactivate</strong>. They can't sign in, and nothing is lost. <strong>Reactivate</strong> reverses it.</td>
+          </tr>
+          <tr>
+            <td><strong>Remove someone for good</strong></td>
+            <td>Deactivate first; <strong>Delete Account</strong> then appears. Assessments they submitted are kept. You can't delete your own account.</td>
+          </tr>
+          <tr>
+            <td><strong>Help with a lost password</strong></td>
+            <td>Point them to <strong>Recover password</strong> on the sign-in page.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="cols">
+        <div class="callout callout--note" style="margin: 6px 0">
+          <span class="label">When an email doesn't arrive</span>
+          Invitation and recovery emails can be slow or land in junk. If one hasn't arrived, set a
+          password instead and give it to the person directly.
+        </div>
+        <div class="callout callout--tip" style="margin: 6px 0">
+          <span class="label">Keep two admins</span>
+          Always have at least two active admin accounts, so one person being away never locks the
+          team out. Deactivate accounts as soon as someone leaves.
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 09 — CHECKLISTS ============ -->
+    <section class="page">
+      <div class="sec-head">
+        <span class="sec-num">09</span>
+        <div>
+          <div class="eyebrow">Reference</div>
+          <h2>A cohort from start to finish</h2>
+        </div>
+      </div>
+
+      <h3 class="sub">Before the cohort starts</h3>
+      <div class="checkgrid">
+        <div>Employer exists, with current contact details</div>
+        <div>Role exists for the placement</div>
+        <div>Cohort created with dates and phases</div>
+        <div>Employer sign-in created, if they want one</div>
+        <div>Each intern added to the cohort</div>
+        <div>Every Intern ID written into the roster</div>
+        <div>ID cards and the Intern Quick Start handed out</div>
+        <div>Employer Quick Start sent to the employer</div>
+      </div>
+
+      <h3 class="sub">During the internship</h3>
+      <div class="checkgrid">
+        <div>Personal Goals in for every intern (first weeks)</div>
+        <div>Competency assessment in for each phase</div>
+        <div>Midpoint Reflection in for every intern</div>
+        <div>Entry-assessment notes kept up to date</div>
+      </div>
+
+      <h3 class="sub">At the end, and after</h3>
+      <div class="checkgrid">
+        <div>Participant Feedback in for every intern</div>
+        <div>Exit employer survey in for every intern</div>
+        <div>End dates entered</div>
+        <div>90-day outcome recorded</div>
+        <div>180-day outcome recorded</div>
+        <div>Reports reviewed for the cohort</div>
+      </div>
+
+      <h3 class="sub">If something isn't working</h3>
+      <dl class="qa">
+        <dt>An intern says their ID isn't found.</dt>
+        <dd>Check they chose the right employer and cohort; the ID only works in its own cohort. After several wrong tries the portal blocks further attempts from that connection for 15 minutes.</dd>
+        <dt>An employer signs in and is sent back to the sign-in page.</dt>
+        <dd>Their account isn't linked to an employer. Open it in Users → Manage and set the employer.</dd>
+        <dt>The phase I need isn't in the list on a competency form.</dt>
+        <dd>The cohort hasn't been given that phase. Edit the cohort and add it.</dd>
+        <dt>I can't tell who an Intern ID belongs to.</dt>
+        <dd>Only your roster can answer that. The portal holds no names.</dd>
+      </dl>
+
+      <div class="fillin">
+        <div>
+          <div class="k">Portal address</div>
+          <div class="v">impact-portal-app.netlify.app</div>
+        </div>
+        <div>
+          <div class="k">Where the roster is kept</div>
+          <div class="line"></div>
+        </div>
+        <div>
+          <div class="k">Portal support contact</div>
+          <div class="line"></div>
+        </div>
+        <div>
+          <div class="k">Their phone / email</div>
+          <div class="line"></div>
+        </div>
+      </div>
+    </section>
+  </body>
+</html>
