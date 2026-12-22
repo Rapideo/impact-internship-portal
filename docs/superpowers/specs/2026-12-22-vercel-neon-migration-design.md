@@ -1,6 +1,6 @@
 # Vercel + Neon migration — design
 
-**Date:** 2026-12-22 · **Branch:** `feat/vercel-neon-migration` · **Status:** draft, awaiting Matt's approval
+**Date:** 2026-12-22 · **Branch:** `feat/vercel-neon-migration` · **Status:** approved by Matt 2026-12-22
 
 ## 1. Intent
 
