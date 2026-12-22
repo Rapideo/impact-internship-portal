@@ -55,11 +55,15 @@ Staging (impact-dev) holds 22 logins, 27 employers, 143 interns and 244 submissi
 
 - React Router 7 stays. `@vercel/react-router`'s preset replaces the Netlify Vite plugin.
 - `vercel.json` carries the three security headers from `netlify.toml` and pins `iad1`.
-- One Vercel project, `impact-portal`, connected to this repo. Until cutover, only the `vercel-staging` branch deploys to
-  it, with a stable URL and Preview variables; `main` and `staging` keep feeding Netlify. At cutover `main` becomes Vercel
-  production, and `staging` with its sync workflow takes over from `vercel-staging`.
+- One Vercel project, `impact-portal`, connected to this repo, with three separate setups (the KP team is on Vercel Pro
+  since 2026-12-22 so that staging can be its own environment):
+  - **Production:** follows `main` after cutover; Neon `main`.
+  - **Staging:** a Vercel custom environment with its own variables, secrets and fixed address; Neon `staging`. It follows
+    `vercel-staging` until cutover, then `staging`, so today's Netlify staging keeps working meanwhile.
+  - **Preview:** other branches, behind Vercel login. It gets no database credentials, so a preview can never reach
+    staging or production data.
 - Staging opens without a Vercel login, as Netlify staging does today, because testers have no Vercel accounts. The
-  app's own sign-in still protects it. Other preview URLs keep Vercel's login protection.
+  app's own sign-in still protects it. It must send `noindex` so search engines skip it.
 - `APP_URL` is set per environment. Other preview URLs may render but sign-in is only supported on the staging URL,
   production and localhost.
 
@@ -159,7 +163,6 @@ source/target pairs, never writes data to disk or logs, and refuses a non-empty 
 
 ## 9. Matt's to settle, none of which block the build
 
-- **Vercel plan:** the API reports the KP team as Hobby, which excludes commercial use. Confirm or upgrade before production.
 - **Production web address:** a `vercel.app` address works until a domain is chosen.
 - **Email provider and sending domain:** until chosen, §6.3 applies.
 

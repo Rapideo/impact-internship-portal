@@ -228,7 +228,7 @@ it('the session cookie is HttpOnly, SameSite=Lax, and Secure when APP_URL is htt
 **Files:** Create `vercel.json`, `tests/guards/hosting-config.test.ts`. Modify `react-router.config.ts`, `vite.config.ts`, `netlify.toml`, `package.json`, `app/instrument.server.mjs`, `app/lib/format.ts` comments.
 
 - [ ] **Step 1:** Guard test: `vercel.json` sets `regions: ["iad1"]` and the headers `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`; `netlify.toml` contains `ignore = "exit 0"`.
-- [ ] **Step 2:** Add `vercelPreset()`; remove the Netlify plugin. Set the Netlify `ignore` line, which stops Netlify building this code from any branch, including `main` after the merge, while its last good deploy stays live. Confirm the page-level `Referrer-Policy` from Task 6 survives the global header, and exclude the two token pages from it if not.
+- [ ] **Step 2:** Send `X-Robots-Tag: noindex` from the server whenever `VERCEL_TARGET_ENV` is set and is not `production`, with a test. Add `vercelPreset()`; remove the Netlify plugin. Set the Netlify `ignore` line, which stops Netlify building this code from any branch, including `main` after the merge, while its last good deploy stays live. Confirm the page-level `Referrer-Policy` from Task 6 survives the global header, and exclude the two token pages from it if not.
 - [ ] **Step 3:** Run `npm run build`, then `vercel build` with made-up variables if it works without a linked project. Expected: success, Node 22 or newer. Commit `build: target vercel`.
 
 ### Task 11: Data copy script
@@ -255,22 +255,22 @@ it('the session cookie is HttpOnly, SameSite=Lax, and Secure when APP_URL is htt
 
 - [ ] **Step 1 — GATE:** Show Matt the team, project name, Neon plan and any cost. On approval, create the `impact-portal` Vercel project and its Neon database through the Marketplace.
 - [ ] **Step 2:** Set the project default to 0.25–2 CU, create the `staging` branch, and reset its password so it differs from `main`. Read the settings back. Add endpoint ids to `db/environments.ts` and the project to `C:\Projects\vercel-neon-best-practices.md` §5.
-- [ ] **Step 3:** Set the Ignored Build Step so only `vercel-staging` builds, then connect the GitHub repo. Set Preview variables with `printf %s`, never `echo`. Production variables wait for Task 14.
+- [ ] **Step 3:** Set the Ignored Build Step so only `vercel-staging` builds, then connect the GitHub repo. Create the custom environment `staging` tracking the `vercel-staging` branch, and set its variables and secrets with `printf %s`, never `echo`. Give Preview no database credentials. Production variables wait for Task 14.
 - [ ] **Step 4:** Migrate and apply policies to Neon staging. Run `db:copy` as a dry run, then with `--apply`. Expected: 22 logins, 27 employers, 143 interns, 244 submissions unless staging changed since; explain any difference.
 - [ ] **Step 5:** Give the shared demo admin a new password and hand it to Matt outside the repo. Remove the old one from the guide; its access card then reads `Shared with your invite`. CI and local tests keep their own local-only password.
-- [ ] **Step 6:** Push to `vercel-staging`. Turn off Vercel login protection for that URL only. If the plan cannot do that for one URL, stop and ask Matt.
-- [ ] **Step 7:** Check on staging: an existing password works; all three roles' main journeys; employer isolation; a forged `x-nf-client-connection-ip` does not dodge the throttle; 20 concurrent loads each of `/admin`, `/admin/reports` and `/intern/assessments` with no error or hang; security headers; the database going to sleep when idle.
+- [ ] **Step 6:** Push to `vercel-staging`. Add a deployment-protection exception for the staging address only, and confirm an ordinary preview URL still asks for a Vercel login.
+- [ ] **Step 7:** Check on staging: an existing password works; all three roles' main journeys; employer isolation; a forged `x-nf-client-connection-ip` does not dodge the throttle; 20 concurrent loads each of `/admin`, `/admin/reports` and `/intern/assessments` with no error or hang; security headers; `X-Robots-Tag: noindex` on staging; the database going to sleep when idle.
 - [ ] **Step 8 — GATE:** Give Matt the staging link and a short checklist. Wait for his sign-off.
 
 ### Task 14: Production cutover
 
-- [ ] **Step 1 — GATE:** Confirm with Matt: the Vercel plan permits this use, the production address, and the go-ahead for the steps below.
+- [ ] **Step 1 — GATE:** Confirm with Matt: the production address and the go-ahead for the steps below.
 - [ ] **Step 2:** Re-check production counts in Supabase. If real interns or submissions now exist, stop and agree a freeze window.
 - [ ] **Step 3:** Stop Netlify auto-builds for `main` and `staging`. Confirm the live site still answers.
 - [ ] **Step 4:** Set Production variables, with new secrets that differ from staging. Migrate and apply policies to Neon `main`, turn on the snapshot schedule, take a snapshot, then `db:copy` dry run and `--apply`.
 - [ ] **Step 5:** Clear the Ignored Build Step, set `main` as the production branch, and merge the PR.
 - [ ] **Step 6:** Verify: Matt signs in with his existing password; an unknown Intern ID gets the normal message; create a test employer, cohort and intern, submit one self-assessment, then remove them with Matt's OK.
-- [ ] **Step 7:** Reset `staging` to `main`, move the staging URL from `vercel-staging` to `staging`, and delete `vercel-staging`.
+- [ ] **Step 7:** Reset `staging` to `main`, point the staging environment at `staging` instead of `vercel-staging`, and delete `vercel-staging`.
 - [ ] **Step 8 — GATE:** Redirect the Netlify app site to the new address. This ends the simple rollback, so do it only after Matt confirms production is good. The prototype's Netlify site is not touched.
 
 **Rollback before Step 8:** re-enable Netlify builds, revert the merge, and keep using the old URL. Supabase has not changed.
