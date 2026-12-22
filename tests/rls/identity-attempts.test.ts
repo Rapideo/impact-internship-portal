@@ -1,7 +1,3 @@
-import { config } from 'dotenv';
-config({ path: '.env.local' });
-config();
-
 import { describe, it, expect } from 'vitest';
 import { createClient } from '@supabase/supabase-js';
 import { withClaims, EMPLOYER_CLAIMS } from './test-helpers';
@@ -21,14 +17,15 @@ describe('RLS: identity_attempts is invisible to the JWT roles', () => {
     expect(error).toBeTruthy();
   });
 
-  it('authenticated role cannot select (RLS on, no policies)', async () => {
-    const rows = await withClaims(
-      EMPLOYER_CLAIMS(
-        '00000000-0000-0000-0000-000000000001',
-        '11111111-1111-1111-1111-111111111102',
+  it('authenticated role cannot select (no table privilege)', async () => {
+    await expect(
+      withClaims(
+        EMPLOYER_CLAIMS(
+          '00000000-0000-0000-0000-000000000001',
+          '11111111-1111-1111-1111-111111111102',
+        ),
+        (sql) => sql`SELECT id FROM public.identity_attempts LIMIT 1`,
       ),
-      (sql) => sql`SELECT id FROM public.identity_attempts LIMIT 1`,
-    );
-    expect(rows).toHaveLength(0);
+    ).rejects.toMatchObject({ code: '42501' });
   });
 });

@@ -20,6 +20,7 @@ config();
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import * as schema from './schema';
+import { refuseSupabase } from './refuse-supabase';
 
 /* ─── Prod guard ────────────────────────────────────────────────────── */
 
@@ -28,6 +29,8 @@ if (!databaseUrl) {
   console.error('ERROR: DATABASE_URL is required.');
   process.exit(1);
 }
+
+refuseSupabase('DATABASE_URL', databaseUrl);
 
 const PROD_PROJECT_REF = 'ptnhzdkspzquwcxdoqbt';
 if (databaseUrl.includes(PROD_PROJECT_REF)) {

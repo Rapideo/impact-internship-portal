@@ -1,13 +1,9 @@
-import { config } from 'dotenv';
-config({ path: '.env.local' });
-config();
-
 import postgres from 'postgres';
 
 /**
  * Open a connection that simulates an authenticated user with the given role + claims.
  *
- * We use Postgres's `request.jwt.claims` setting to inject claims that Supabase's
+ * We use Postgres's `request.jwt.claims` setting to inject claims that
  * `auth.jwt()` reads, and we switch to the `authenticated` role so RLS policies apply.
  *
  * `SET LOCAL` only takes effect inside a transaction block, so we wrap all work in
@@ -37,9 +33,18 @@ export async function withClaims<T>(
   }
 }
 
-// Application role is in `user_role` (not the top-level `role` claim, which
-// PostgREST uses for `SET LOCAL ROLE` and stays at 'authenticated'). Matches
-// `db/policies/0004_jwt_hook.sql`.
+/** Adds a login row for tests that need a `profiles` row to point at. Safe to repeat. */
+export async function insertAuthUser(
+  sql: postgres.Sql,
+  user: { id: string; email: string },
+): Promise<void> {
+  await sql`
+    INSERT INTO auth.users (id, email) VALUES (${user.id}, ${user.email})
+    ON CONFLICT (id) DO NOTHING
+  `;
+}
+
+// The policies read the application role from `user_role`; `role` is the Postgres role.
 export const ADMIN_CLAIMS = (userId: string) => ({
   sub: userId,
   role: 'authenticated',

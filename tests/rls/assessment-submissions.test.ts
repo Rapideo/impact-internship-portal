@@ -1,7 +1,3 @@
-import { config } from 'dotenv';
-config({ path: '.env.local' });
-config();
-
 import { describe, it, expect, beforeEach, afterAll } from 'vitest';
 import postgres from 'postgres';
 import { createClient } from '@supabase/supabase-js';

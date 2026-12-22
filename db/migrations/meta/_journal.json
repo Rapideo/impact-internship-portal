@@ -5,57 +5,8 @@
     {
       "idx": 0,
       "version": "7",
-      "when": 1778534896369,
-      "tag": "0000_initial_schema",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "7",
-      "when": 1778820982680,
-      "tag": "0001_program_info_fiscal_check",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "7",
-      "when": 1778823646521,
-      "tag": "0002_role_fk_restrict",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "7",
-      "when": 1789137333886,
-      "tag": "0003_rename_participation_factors",
-      "breakpoints": true
-    },
-    {
-      "idx": 4,
-      "version": "7",
-      "when": 1789141386541,
-      "tag": "0004_spotty_proudstar",
-      "breakpoints": true
-    },
-    {
-      "idx": 5,
-      "version": "7",
-      "when": 1789176126327,
-      "tag": "0005_intern_code",
-      "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "7",
-      "when": 1789228713576,
-      "tag": "0006_identity_attempts",
-      "breakpoints": true
-    },
-    {
-      "idx": 7,
-      "version": "7",
-      "when": 1789253776243,
-      "tag": "0007_drop_intern_names",
+      "when": 1797973738464,
+      "tag": "0000_baseline",
       "breakpoints": true
     }
   ]

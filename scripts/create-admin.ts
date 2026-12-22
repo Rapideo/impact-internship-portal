@@ -6,6 +6,7 @@ import { createClient } from '@supabase/supabase-js';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import * as schema from '../db/schema';
+import { refuseSupabase } from '../db/refuse-supabase';
 import { parseArgs } from 'node:util';
 import { eq } from 'drizzle-orm';
 
@@ -29,6 +30,10 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !DATABASE_URL) {
   console.error('Missing SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, or DATABASE_URL');
   process.exit(1);
 }
+
+// Both: the account is created through SUPABASE_URL before the database is touched.
+refuseSupabase('DATABASE_URL', DATABASE_URL);
+refuseSupabase('SUPABASE_URL', SUPABASE_URL);
 
 async function main() {
   const supabase = createClient(SUPABASE_URL!, SUPABASE_SERVICE_ROLE_KEY!);

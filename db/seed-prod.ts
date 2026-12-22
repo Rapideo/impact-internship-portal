@@ -6,6 +6,7 @@ import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { eq } from 'drizzle-orm';
 import * as schema from './schema';
+import { refuseSupabase } from './refuse-supabase';
 import { SEED_PHASES } from './seed-data/phases';
 import { SEED_PARTICIPATION_FACTORS } from './seed-data/participation-factors';
 import { SEED_PROGRAM_INFO } from './seed-data/program-info';
@@ -32,6 +33,8 @@ if (!databaseUrl) {
   console.error('PROD_DATABASE_URL (or DATABASE_URL) is required');
   process.exit(1);
 }
+
+refuseSupabase('PROD_DATABASE_URL or DATABASE_URL', databaseUrl);
 
 async function main() {
   const client = postgres(databaseUrl!, { max: 1 });

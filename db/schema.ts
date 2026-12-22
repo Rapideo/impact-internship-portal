@@ -17,15 +17,83 @@ import { sql } from 'drizzle-orm';
 import { relations } from 'drizzle-orm';
 
 /* ============================================================ */
-/* Auth schema (managed by Supabase — read-only reference)      */
+/* Auth schema (Better Auth's tables)                            */
 /* ============================================================ */
 
-const authSchema = pgSchema('auth');
+// Property names are Better Auth's field names; its Drizzle adapter looks them up.
+// `anon` and `authenticated` get no access to these tables (db/policies/0000).
+// Exported because drizzle-kit only creates schemas it can import.
+export const authSchema = pgSchema('auth');
 
 export const authUsers = authSchema.table('users', {
-  id: uuid('id').primaryKey(),
-  email: text('email'),
+  id: uuid('id').primaryKey().defaultRandom(),
+  email: text('email').notNull().unique(),
+  name: text('name').notNull().default(''),
+  emailVerified: boolean('email_verified').notNull().default(false),
+  image: text('image'),
+  // Ours, not Better Auth's: set when an admin deactivates the account.
+  deactivatedAt: timestamp('deactivated_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const authSessions = authSchema.table(
+  'sessions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => authUsers.id, { onDelete: 'cascade' }),
+    token: text('token').notNull().unique(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    ipAddress: text('ip_address'),
+    userAgent: text('user_agent'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    userIdx: index('sessions_user_idx').on(t.userId),
+  }),
+);
+
+export const authAccounts = authSchema.table(
+  'accounts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => authUsers.id, { onDelete: 'cascade' }),
+    accountId: text('account_id').notNull(),
+    providerId: text('provider_id').notNull(),
+    accessToken: text('access_token'),
+    refreshToken: text('refresh_token'),
+    idToken: text('id_token'),
+    accessTokenExpiresAt: timestamp('access_token_expires_at', { withTimezone: true }),
+    refreshTokenExpiresAt: timestamp('refresh_token_expires_at', { withTimezone: true }),
+    scope: text('scope'),
+    password: text('password'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    userIdx: index('accounts_user_idx').on(t.userId),
+  }),
+);
+
+export const authVerifications = authSchema.table(
+  'verifications',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    identifier: text('identifier').notNull(),
+    value: text('value').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    identifierIdx: index('verifications_identifier_idx').on(t.identifier),
+  }),
+);
 
 /* ============================================================ */
 /* Enums                                                         */
@@ -373,7 +441,27 @@ export const identityAttempts = pgTable(
   (t) => ({
     ipTimeIdx: index('identity_attempts_ip_time_idx').on(t.ip, t.attemptedAt),
   }),
-);
+).enableRLS();
+
+/* ============================================================ */
+/* Login Attempts (sign-in and reset throttle)                   */
+/* ============================================================ */
+
+/**
+ * Rate-limit rows for sign-in and password reset. `key` says what is being
+ * limited. RLS is enabled with NO policies, as on `identity_attempts`.
+ */
+export const loginAttempts = pgTable(
+  'login_attempts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    key: text('key').notNull(),
+    attemptedAt: timestamp('attempted_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    keyTimeIdx: index('login_attempts_key_time_idx').on(t.key, t.attemptedAt),
+  }),
+).enableRLS();
 
 /* ============================================================ */
 /* Drizzle relations (for the relational query API)              */

@@ -6,7 +6,7 @@
 // several of them run DELETEs against real tables as part of fixture
 // cleanup. Historically nothing verified that DATABASE_URL actually pointed
 // at a local database — a developer running `npm run test:rls` without
-// `supabase start` first would silently connect straight to the shared
+// a local database would silently connect straight to the shared
 // impact-dev cloud database (`.env.local` holds impact-dev credentials).
 // On 2026-09-11 that happened for real: an unscoped
 // `DELETE FROM public.assessment_submissions` in
@@ -16,20 +16,18 @@
 //
 // This file is registered as a Vitest `setupFiles` entry for the `rls`
 // project (see vitest.config.ts) so it runs and can throw BEFORE any RLS
-// test file gets a chance to open a connection. It resolves DATABASE_URL
-// exactly the way every RLS test file already does — `.env.local` first,
-// then `.env`, with real `process.env` (e.g. CI's `supabase status`
-// export, or a developer's own shell export) taking precedence over both,
-// since dotenv's `config()` never overrides an already-set variable — and
-// then checks the resolved host against a small allow-list of hosts that
-// are genuinely local. This is deliberately an ALLOW-list, not a
+// test file gets a chance to open a connection. It is also the only place this
+// project loads an env file: `.env.test.local`, written by
+// `npm run db:local:start`, and never `.env.local`. Variables already in
+// `process.env` (CI, or a developer's own shell export) win, since dotenv's
+// `config()` never overrides an already-set variable. It then checks
+// the resolved host against a small allow-list of hosts that are genuinely local. This is deliberately an ALLOW-list, not a
 // deny-list: we never try to pattern-match "looks like a cloud host"
 // (e.g. checking for "supabase" in the string); we only ever proceed for
 // hosts we positively know are local. There is no env-var escape hatch —
 // this check cannot be bypassed by accident, only by deleting this file.
 import { config } from 'dotenv';
-config({ path: '.env.local' });
-config();
+config({ path: '.env.test.local' });
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', 'host.docker.internal']);
 
@@ -55,7 +53,7 @@ function assertLocalDatabase(varName: DbVar): void {
         'part of their fixture cleanup. Running them with no DATABASE_URL means there is ' +
         'nothing to verify the connection is local, which is exactly how a shared cloud ' +
         'database gets destroyed by accident.\n\n' +
-        'Run `supabase start` first, then re-run `npm run test:rls`.',
+        'Run `npm run db:local:start` first, then re-run `npm run test:rls`.',
     );
   }
 
@@ -64,13 +62,13 @@ function assertLocalDatabase(varName: DbVar): void {
     hostname = new URL(raw).hostname;
   } catch {
     throw new Error(
-      `[rls-locality-guard] ${varName} ("${raw}") could not be parsed as a URL, so its ` +
+      `[rls-locality-guard] ${varName} could not be parsed as a URL, so its ` +
         'host cannot be verified as local.\n\n' +
         'RLS tests (tests/rls/**) DELETE rows — some of them without a WHERE clause — as ' +
         'part of their fixture cleanup. Refusing to connect anywhere whose host cannot be ' +
         'confirmed local, because doing so is exactly how a shared cloud database gets ' +
         'destroyed by accident.\n\n' +
-        'Run `supabase start` first, then re-run `npm run test:rls`.',
+        'Run `npm run db:local:start` first, then re-run `npm run test:rls`.',
     );
   }
 
@@ -86,7 +84,7 @@ function assertLocalDatabase(varName: DbVar): void {
         'on 2026-09-11, running `npm run test:rls` without `supabase start` connected ' +
         'straight to the shared impact-dev cloud database (free tier, no backups) and an ' +
         'unscoped DELETE wiped every assessment submission in it.\n\n' +
-        'Run `supabase start` first — that points DATABASE_URL at a local Postgres instance ' +
+        'Run `npm run db:local:start` first — it writes a local DATABASE_URL to .env.test.local ' +
         '— then re-run `npm run test:rls`.',
     );
   }

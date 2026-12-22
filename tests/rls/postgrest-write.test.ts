@@ -22,10 +22,6 @@
 // user (idempotent — no-op if already there) and upserts the profile +
 // employer rows. Works against both impact-dev and `supabase start` (CI).
 
-import { config } from 'dotenv';
-config({ path: '.env.local' });
-config();
-
 import { describe, it, expect, beforeAll } from 'vitest';
 import { createClient } from '@supabase/supabase-js';
 import postgres from 'postgres';

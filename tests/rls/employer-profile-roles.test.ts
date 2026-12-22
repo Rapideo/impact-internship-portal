@@ -1,10 +1,6 @@
-import { config } from 'dotenv';
-config({ path: '.env.local' });
-config();
-
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import postgres from 'postgres';
-import { withClaims, EMPLOYER_CLAIMS } from './test-helpers';
+import { insertAuthUser, withClaims, EMPLOYER_CLAIMS } from './test-helpers';
 
 // Distinct from FAKE_EMPLOYER_USER_ID in employer-scope.test.ts ('...0002')
 // and from the assessment-submissions suite to avoid auth.users PK collisions.
@@ -23,11 +19,7 @@ describe('RLS: employer profile + roles', () => {
   beforeAll(async () => {
     const sql = postgres(process.env.DATABASE_URL!, { max: 1 });
     try {
-      await sql`
-        INSERT INTO auth.users (id, email, role)
-        VALUES (${FAKE_USER_ID}, 'rls-profile-roles@example.com', 'authenticated')
-        ON CONFLICT (id) DO NOTHING
-      `;
+      await insertAuthUser(sql, { id: FAKE_USER_ID, email: 'rls-profile-roles@example.com' });
       await sql`
         INSERT INTO public.profiles (user_id, role, employer_id)
         VALUES (${FAKE_USER_ID}, 'employer', ${ESKENAZI_ID})

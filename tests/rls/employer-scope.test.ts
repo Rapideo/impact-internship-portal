@@ -1,10 +1,6 @@
-import { config } from 'dotenv';
-config({ path: '.env.local' });
-config();
-
 import { describe, it, expect, beforeAll } from 'vitest';
 import postgres from 'postgres';
-import { withClaims, EMPLOYER_CLAIMS } from './test-helpers';
+import { insertAuthUser, withClaims, EMPLOYER_CLAIMS } from './test-helpers';
 
 const FAKE_EMPLOYER_USER_ID = '00000000-0000-0000-0000-000000000002';
 // Employer 101 in the seed (currently "Riverbend Manufacturing"). The earlier
@@ -18,11 +14,10 @@ describe('RLS: employer_scope', () => {
   beforeAll(async () => {
     const sql = postgres(process.env.DATABASE_URL!, { max: 1 });
     try {
-      await sql`
-        INSERT INTO auth.users (id, email, role)
-        VALUES (${FAKE_EMPLOYER_USER_ID}, 'rls-test-employer@example.com', 'authenticated')
-        ON CONFLICT (id) DO NOTHING
-      `;
+      await insertAuthUser(sql, {
+        id: FAKE_EMPLOYER_USER_ID,
+        email: 'rls-test-employer@example.com',
+      });
       await sql`
         INSERT INTO public.profiles (user_id, role, employer_id)
         VALUES (${FAKE_EMPLOYER_USER_ID}, 'employer', ${EMPLOYER_101_ID})

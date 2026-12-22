@@ -1,13 +1,8 @@
-import { config } from 'dotenv';
-config({ path: '.env.local' });
-config();
-
 import { describe, it, expect, beforeAll } from 'vitest';
 import postgres from 'postgres';
-import { withClaims, ADMIN_CLAIMS } from './test-helpers';
+import { insertAuthUser, withClaims, ADMIN_CLAIMS } from './test-helpers';
 
-// We use a known UUID; the Custom Access Token Hook isn't invoked here because
-// we set the claims directly via request.jwt.claims, bypassing JWT issuance.
+// A known UUID; the claims are set directly through request.jwt.claims.
 const FAKE_ADMIN_USER_ID = '00000000-0000-0000-0000-000000000001';
 
 describe('RLS: admin_all', () => {
@@ -17,12 +12,7 @@ describe('RLS: admin_all', () => {
     // not a real auth user. Inserted via service-role connection.
     const sql = postgres(process.env.DATABASE_URL!, { max: 1 });
     try {
-      // Bypass auth.users FK by inserting directly into auth.users (service role can).
-      await sql`
-        INSERT INTO auth.users (id, email, role)
-        VALUES (${FAKE_ADMIN_USER_ID}, 'rls-test-admin@example.com', 'authenticated')
-        ON CONFLICT (id) DO NOTHING
-      `;
+      await insertAuthUser(sql, { id: FAKE_ADMIN_USER_ID, email: 'rls-test-admin@example.com' });
       await sql`
         INSERT INTO public.profiles (user_id, role, employer_id)
         VALUES (${FAKE_ADMIN_USER_ID}, 'admin', NULL)

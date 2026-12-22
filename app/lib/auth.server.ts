@@ -20,7 +20,7 @@ export interface AuthContext {
  *
  * Reads `user_role` (not the JWT's top-level `role` claim — that is reserved
  * for PostgREST's `SET LOCAL ROLE` and stays at 'authenticated'). The custom
- * access token hook (`db/policies/0004_jwt_hook.sql`) writes the application
+ * access token hook (`supabase/config.toml`) writes the application
  * role into `user_role`.
  */
 export function decodeRoleFromJwtPayload(payload: unknown): AuthContext | null {
