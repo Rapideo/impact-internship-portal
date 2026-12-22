@@ -18,12 +18,17 @@ import { db } from '~/lib/db.server';
 // Made up here so the suite needs no secret from the environment. Read on first use.
 vi.stubEnv('BETTER_AUTH_SECRET', 'made-up-for-tests-0123456789-abcdefghijkl');
 vi.stubEnv('APP_URL', 'http://localhost:5173');
-// Every sign-in does real bcrypt work, which is slow on a busy machine.
-vi.setConfig({ testTimeout: 30_000 });
 
-import { getAuthContext, hashPassword, signIn, signOut } from '~/lib/auth.server';
+import {
+  getAuthContext,
+  hashPassword,
+  PasswordQueueFullError,
+  signIn,
+  signOut,
+} from '~/lib/auth.server';
 import { getAuth } from '~/lib/better-auth.server';
-import { reserveLoginAttempt } from '~/lib/login-throttle.server';
+import { MAX_PASSWORD_JOBS } from '~/lib/password.server';
+import { releaseLoginAttempt, reserveLoginAttempt } from '~/lib/login-throttle.server';
 
 const PASSWORD = 'Made-Up-Passw0rd';
 // PASSWORD hashed by PostgreSQL's pgcrypto: crypt(..., gen_salt('bf', 10)).
@@ -192,12 +197,31 @@ describe('signIn', () => {
 describe('login limiter', () => {
   const WRONG = 'Wrong-Passw0rd';
 
+  /** Failures recorded without the slow password check. */
+  const recordFailures = async (key: string, n: number) => {
+    for (let i = 0; i < n; i++) await reserveLoginAttempt([key]);
+  };
+  /** Collects the limiter's own error lines: any at all means it failed open. */
+  const watchLimiter = () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    return () => error.mock.calls.filter(([line]) => String(line).includes('login-throttle'));
+  };
+  /** Ask for `n` hashes at once. Resolves, when all have settled, to what each one gave. */
+  const requestHashes = (n: number) =>
+    Promise.all(
+      Array.from({ length: n }, () =>
+        hashPassword(PASSWORD).then(
+          () => 'hashed' as const,
+          (e: unknown) => e,
+        ),
+      ),
+    );
+
   it('the 11th failure in 15 minutes for one address is throttled, even with the right password', async () => {
     const ip = '198.51.100.1';
-    for (let i = 0; i < 10; i++) {
-      const { result } = await attempt(`auth-test-nobody-${i}@example.com`, WRONG, ip);
-      expect(result).toEqual({ ok: false, reason: 'invalid' });
-    }
+    await recordFailures(`ip:${ip}`, 9);
+    const tenth = await attempt('auth-test-nobody@example.com', WRONG, ip);
+    expect(tenth.result).toEqual({ ok: false, reason: 'invalid' });
     const blocked = await attempt(ADMIN.email, PASSWORD, ip);
     expect(blocked.result).toEqual({ ok: false, reason: 'throttled' });
     expect(blocked.headers.getSetCookie()).toEqual([]);
@@ -210,21 +234,131 @@ describe('login limiter', () => {
   });
 
   it('the 11th failure for one email is throttled, whatever the address or capitals', async () => {
-    for (let i = 0; i < 10; i++) await attempt(ADMIN.email, WRONG);
+    await recordFailures(`email:${ADMIN.email}`, 9);
+    expect((await attempt(ADMIN.email, WRONG)).result).toEqual({ ok: false, reason: 'invalid' });
     expect((await attempt(ADMIN.email.toUpperCase(), PASSWORD)).result).toEqual({
       ok: false,
       reason: 'throttled',
     });
   });
 
-  it('a parallel burst gets no more than ten password checks', async () => {
+  // For the two tests that fill the password queue with real work: 6 jobs, one at a time, at
+  // 0.5 to 0.85 s each. That alone can pass the default 5 s.
+  const SLOW = 20_000;
+
+  it(
+    'still answers, and still limits, while 20 password checks are requested',
+    async () => {
+      await recordFailures('ip:198.51.100.4', 10);
+      const failedOpen = watchLimiter();
+      const hashes = requestHashes(20);
+      await new Promise((resolve) => setImmediate(resolve)); // let the first one start
+      expect(await reserveLoginAttempt(['ip:198.51.100.4'])).toMatchObject({ limited: true });
+      expect(failedOpen()).toEqual([]);
+      await hashes;
+    },
+    SLOW,
+  );
+
+  /** Thirty wrong sign-ins for one email, 20 ms apart so that they overlap the checks. */
+  const burst = async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const compare = vi.spyOn(bcrypt, 'compare');
     const results = await Promise.all(
-      Array.from({ length: 30 }, () => attempt(ADMIN.email, WRONG, '198.51.100.2')),
+      Array.from({ length: 30 }, async (_, i) => {
+        await new Promise((resolve) => setTimeout(resolve, i * 20));
+        return attempt(ADMIN.email, WRONG);
+      }),
     );
-    const checked = results.filter((r) => !r.result.ok && r.result.reason === 'invalid');
-    const throttled = results.filter((r) => !r.result.ok && r.result.reason === 'throttled');
-    expect(checked.length).toBeLessThanOrEqual(10);
-    expect(checked.length + throttled.length).toBe(30);
+    const checks = compare.mock.calls.length;
+    const reasons = results.map(({ result }) => (result.ok ? 'ok' : result.reason));
+    expect(reasons.filter((reason) => reason === 'invalid')).toHaveLength(checks);
+    expect(reasons.filter((reason) => reason === 'throttled')).toHaveLength(30 - checks);
+    return checks;
+  };
+
+  it(
+    'a burst of 30 gets no more than ten password checks, even while others are signing in',
+    async () => {
+      const failedOpen = watchLimiter();
+      const others = requestHashes(20);
+      expect(await burst()).toBeLessThanOrEqual(10);
+      expect(failedOpen()).toEqual([]);
+      await others;
+    },
+    SLOW,
+  );
+
+  // Few enough left that the limiter, not the password queue, has to be what stops them.
+  it('a burst of 30 after seven failures gets no more than three password checks', async () => {
+    await recordFailures(`email:${ADMIN.email}`, 7);
+    expect(await burst()).toBeLessThanOrEqual(3);
+  });
+
+  it('a full password queue throttles without counting a failure, then recovers', async () => {
+    const failedOpen = watchLimiter();
+    // Holds the queue full until opened.
+    let open = () => {};
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    const hash = vi.spyOn(bcrypt, 'hash').mockImplementation((() => gate) as never);
+    const compare = vi.spyOn(bcrypt, 'compare');
+    const hashes = requestHashes(20);
+
+    for (const email of [ADMIN.email, 'auth-test-nobody@example.com']) {
+      const { result, headers } = await attempt(email, PASSWORD);
+      expect(result).toEqual({ ok: false, reason: 'throttled' });
+      expect(headers.getSetCookie()).toEqual([]);
+    }
+    expect(compare).not.toHaveBeenCalled();
+    expect(await db.select().from(loginAttempts)).toEqual([]);
+
+    open();
+    const refused = (await hashes).filter((outcome) => outcome !== 'hashed');
+    expect(refused).toHaveLength(20 - MAX_PASSWORD_JOBS);
+    for (const e of refused) expect(e).toBeInstanceOf(PasswordQueueFullError);
+    hash.mockRestore();
+    expect((await attempt(ADMIN.email, PASSWORD)).result.ok).toBe(true);
+    expect(failedOpen()).toEqual([]);
+  });
+
+  it('a reservation that timed out can still be released, even before its insert lands', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    let land = () => {};
+    const gate = new Promise<void>((resolve) => (land = resolve));
+    let landed: Promise<unknown> | undefined;
+    const slowInsert = new Proxy(db, {
+      get: (target, name) =>
+        name === 'insert'
+          ? () => ({
+              values: (rows: (typeof loginAttempts.$inferInsert)[]) => ({
+                execute: () =>
+                  (landed = gate.then(() => db.insert(loginAttempts).values(rows).execute())),
+              }),
+            })
+          : Reflect.get(target, name),
+    });
+
+    const reserved = await reserveLoginAttempt(['ip:198.51.100.5'], {
+      db: slowInsert,
+      timeoutMs: 50,
+    });
+    expect(reserved).toEqual({ id: expect.any(String), limited: false });
+    const released = releaseLoginAttempt(reserved.id);
+    await new Promise((resolve) => setTimeout(resolve, 100)); // time to delete too early
+    land();
+    await Promise.all([landed, released]);
+    expect(await db.select().from(loginAttempts)).toEqual([]);
+  });
+
+  it('a sign-in that fails for a reason of ours is not counted', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const insert = db.insert.bind(db);
+    vi.spyOn(db, 'insert').mockImplementation(((table: never) => {
+      if (table === authSessions) throw new Error('database unavailable');
+      return insert(table);
+    }) as never);
+    await expect(attempt(ADMIN.email, PASSWORD)).rejects.toThrow(/^Auth: signing in failed/);
+    expect(await db.select().from(loginAttempts)).toEqual([]);
   });
 
   it('a success is not counted, and leaves earlier failures in place', async () => {
@@ -236,7 +370,7 @@ describe('login limiter', () => {
   });
 
   it('a refused attempt leaves no row, so retrying does not extend the block', async () => {
-    for (let i = 0; i < 10; i++) await reserveLoginAttempt(['ip:198.51.100.3']);
+    await recordFailures('ip:198.51.100.3', 10);
     expect(await reserveLoginAttempt(['ip:198.51.100.3'])).toMatchObject({ limited: true });
     expect(await db.select().from(loginAttempts)).toHaveLength(10);
   });
@@ -335,6 +469,20 @@ describe('sessions', () => {
     expect(await sessionsOf(ADMIN.id)).toEqual([]);
     expect(headers.getSetCookie().join()).toMatch(/session_token=;.*Max-Age=0/i);
     expect(await contextFor(cookie)).toBeNull();
+  });
+
+  it('signOut fails, and keeps the cookie, if the session cannot be deleted', async () => {
+    const cookie = await signedIn();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(db, 'delete').mockImplementation(() => {
+      throw new Error(`Failed query: params: ${cookie}`);
+    });
+    const headers = new Headers();
+    const failure = await signOut(withCookie(cookie), headers).catch((e: unknown) => e);
+    expect(String(failure)).toMatch(/^Error: Auth: signing out failed/);
+    expect(String(failure)).not.toContain(cookie);
+    expect(headers.getSetCookie()).toEqual([]);
+    expect(await sessionsOf(ADMIN.id)).toHaveLength(1);
   });
 
   it('the session cookie is HttpOnly, SameSite=Lax, and Secure when APP_URL is https', async () => {

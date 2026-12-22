@@ -7,15 +7,16 @@ import {
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isAPIError } from 'better-auth/api';
 import { and, eq, isNull } from 'drizzle-orm';
-import { authUsers, profiles } from '../../db/schema';
+import { authSessions, authUsers, profiles } from '../../db/schema';
 import { getAuth, NO_PROFILE } from './better-auth.server';
 import { clientIp } from './client-ip.server';
 import { db } from './db.server';
 import { env } from './env.server';
 import { releaseLoginAttempt, reserveLoginAttempt } from './login-throttle.server';
+import { PasswordQueueFullError } from './password.server';
 import { pgError } from './pg-error';
 
-export { hashPassword } from './better-auth.server';
+export { hashPassword, PasswordQueueFullError } from './password.server';
 
 export type AppRole = 'admin' | 'employer';
 
@@ -122,6 +123,9 @@ export type SignInResult =
  *
  * `invalid` covers a wrong password, an unknown email and an invited or deactivated account.
  * Show one message for all of them, or the page tells strangers who has an account.
+ *
+ * `throttled` means the password was not checked: too many recent failures, or too many
+ * other sign-ins in progress.
  */
 export async function signIn(
   request: Request,
@@ -130,31 +134,50 @@ export async function signIn(
 ): Promise<SignInResult> {
   const email = normaliseEmail(creds.email);
   const attempt = await reserveLoginAttempt([`ip:${clientIp(request)}`, `email:${email}`]);
-  if (attempt?.limited) return { ok: false, reason: 'throttled' };
+  if (attempt.limited) return { ok: false, reason: 'throttled' };
 
   let session;
+  let auth;
   try {
     session = await getAuth().api.signInEmail({
       body: { email, password: creds.password },
       headers: request.headers,
       returnHeaders: true,
     });
+    auth = await loadAuthContext(session.response.user.id);
   } catch (err) {
-    if (!isAPIError(err) || err.statusCode >= 500) throw authFailure('signing in', err);
-    return { ok: false, reason: err.body?.code === NO_PROFILE ? 'no-profile' : 'invalid' };
+    if (isAPIError(err) && err.statusCode < 500) {
+      return { ok: false, reason: err.body?.code === NO_PROFILE ? 'no-profile' : 'invalid' };
+    }
+    // Not the visitor's failure, so it must not count towards locking them out.
+    await releaseLoginAttempt(attempt.id);
+    if (err instanceof PasswordQueueFullError) return { ok: false, reason: 'throttled' };
+    throw authFailure('signing in', err);
   }
-
-  // Null only if the account changed in the last moment. The cookie is then never sent.
-  const auth = await loadAuthContext(session.response.user.id);
+  // Only if the account changed in the last moment. The cookie is then never sent.
   if (!auth) return { ok: false, reason: 'invalid' };
 
-  if (attempt) await releaseLoginAttempt(attempt.id);
+  await releaseLoginAttempt(attempt.id);
   copyCookies(session.headers, headers);
   return { ok: true, auth };
 }
 
-/** End the session, adding cookies to `headers` that clear it from the browser. */
+/**
+ * End the session, adding cookies to `headers` that clear it from the browser. Throws, and
+ * leaves the cookie alone, if the session could not be ended.
+ */
 export async function signOut(request: Request, headers: Headers): Promise<void> {
-  const result = await getAuth().api.signOut({ headers: request.headers, returnHeaders: true });
-  copyCookies(result.headers, headers);
+  const { api } = getAuth();
+  try {
+    // Deleted here because Better Auth's signOut reports success even if its delete fails.
+    const current = await api.getSession({
+      headers: request.headers,
+      query: { disableRefresh: true },
+    });
+    if (current) await db.delete(authSessions).where(eq(authSessions.id, current.session.id));
+    const result = await api.signOut({ headers: request.headers, returnHeaders: true });
+    copyCookies(result.headers, headers);
+  } catch (err) {
+    throw authFailure('signing out', err);
+  }
 }

@@ -1,4 +1,3 @@
-import bcrypt from 'bcryptjs';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { APIError } from 'better-auth/api';
@@ -12,6 +11,7 @@ import {
 } from '../../db/schema';
 import { db } from './db.server';
 import { env } from './env.server';
+import { hashPassword, verifyPassword } from './password.server';
 
 /**
  * Better Auth's configuration. Its HTTP handler is deliberately not mounted: the app calls
@@ -19,23 +19,7 @@ import { env } from './env.server';
  * handler would open a way around that limit.
  */
 
-const BCRYPT_COST = 12;
 const DAY = 60 * 60 * 24; // seconds
-
-export const hashPassword = (plain: string): Promise<string> => bcrypt.hash(plain, BCRYPT_COST);
-
-/**
- * For an unknown email, Better Auth hashes the password at BCRYPT_COST so the reply takes as
- * long as a real check. Passwords carried over from Supabase cost less (10) to check, which
- * would give those accounts away, so make up the difference: 2^10 + 2^10 + 2^11 = 2^12.
- */
-async function verifyPassword({ hash, password }: { hash: string; password: string }) {
-  const matches = await bcrypt.compare(password, hash);
-  for (let cost = bcrypt.getRounds(hash); cost < BCRYPT_COST; cost++) {
-    await bcrypt.hash(password, cost);
-  }
-  return matches;
-}
 
 /** The error code when a person's password is right but they have no `profiles` row. */
 export const NO_PROFILE = 'NO_PROFILE';

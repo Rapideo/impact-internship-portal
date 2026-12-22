@@ -11,7 +11,7 @@ import {
 const brokenDb = (work: () => Promise<never>) =>
   ({
     select: () => ({ from: () => ({ where: () => ({ groupBy: work }) }) }),
-    insert: () => ({ values: () => ({ returning: work }) }),
+    insert: () => ({ values: () => ({ execute: work }) }),
     delete: () => ({ where: work }),
   }) as never;
 
@@ -32,7 +32,11 @@ it('pins the limits', () => {
 
 describe('login limiter without a working database', () => {
   it('fails open, and logs without the error text, which can hold an address', async () => {
-    expect(await reserveLoginAttempt(['email:someone@example.com'], { db: failing })).toBeNull();
+    expect(await reserveLoginAttempt(['email:someone@example.com'], { db: failing })).toMatchObject(
+      {
+        limited: false,
+      },
+    );
     await expect(releaseLoginAttempt('a,b', { db: failing })).resolves.toBeUndefined();
     expect(error).toHaveBeenCalled();
     expect(JSON.stringify(error.mock.calls)).not.toContain('someone@example.com');
@@ -40,7 +44,8 @@ describe('login limiter without a working database', () => {
 
   it('fails open when the database hangs past the timeout', async () => {
     const opts = { db: hanging, timeoutMs: 50 };
-    expect(await reserveLoginAttempt(['ip:192.0.2.1'], opts)).toBeNull();
-    await expect(releaseLoginAttempt('a', opts)).resolves.toBeUndefined();
+    const reserved = await reserveLoginAttempt(['ip:192.0.2.1'], opts);
+    expect(reserved.limited).toBe(false);
+    await expect(releaseLoginAttempt(reserved.id, opts)).resolves.toBeUndefined();
   });
 });

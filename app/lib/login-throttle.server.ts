@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { and, gt, inArray, lt, sql } from 'drizzle-orm';
 import { loginAttempts } from '../../db/schema';
 import { db as defaultDb, type DB } from './db.server';
@@ -44,24 +44,30 @@ async function failOpen<T>(label: string, opts: Opts, step: (db: DB) => Promise<
  */
 const stored = (key: string) => createHash('sha256').update(key).digest('hex');
 
+/** Reservations whose insert has not finished, by reservation id. */
+const inserting = new Map<string, Promise<unknown>>();
+
 /**
  * Record an attempt against every key, and say whether any of them is now over the limit.
  * A limited attempt is refused, not failed, so its rows are removed again here.
  *
- * `id` stands for the whole reservation: one row per key, their ids joined by commas.
+ * `id` stands for the whole reservation: one row per key, their ids joined by commas. The
+ * ids are chosen here, not by the database, so a reservation that timed out can still be
+ * released if its insert goes through later.
  */
 export async function reserveLoginAttempt(
   keys: string[],
   opts: Opts = {},
-): Promise<{ id: string; limited: boolean } | null> {
+): Promise<{ id: string; limited: boolean }> {
   const now = Date.now();
   const hashed = [...new Set(keys.map(stored))];
+  const rows = hashed.map((key) => ({ id: randomUUID(), key, attemptedAt: new Date(now) }));
+  const id = rows.map((r) => r.id).join(',');
 
-  const reserved = await failOpen('reserve', opts, async (db) => {
-    const rows = await db
-      .insert(loginAttempts)
-      .values(hashed.map((key) => ({ key, attemptedAt: new Date(now) })))
-      .returning({ id: loginAttempts.id });
+  const limited = await failOpen('reserve', opts, async (db) => {
+    const insert = db.insert(loginAttempts).values(rows).execute();
+    inserting.set(id, insert);
+    await insert.finally(() => inserting.delete(id));
     // A separate statement, so it sees every attempt committed before it.
     const counts = await db
       .select({ n: sql<number>`count(*)::int` })
@@ -73,25 +79,25 @@ export async function reserveLoginAttempt(
         ),
       )
       .groupBy(loginAttempts.key);
-    return {
-      id: rows.map((r) => r.id).join(','),
-      limited: counts.some((c) => c.n > LOGIN_MAX_FAILURES),
-    };
+    return counts.some((c) => c.n > LOGIN_MAX_FAILURES);
   });
 
   // Separate steps, so neither can turn a `limited` answer into a failure to answer.
-  if (reserved?.limited) await releaseLoginAttempt(reserved.id, opts);
+  if (limited) await releaseLoginAttempt(id, opts);
   await failOpen('prune', opts, (db) =>
     db
       .delete(loginAttempts)
       .where(lt(loginAttempts.attemptedAt, new Date(now - RETENTION_HOURS * 3_600_000))),
   );
-  return reserved;
+  return { id, limited: limited ?? false };
 }
 
-/** Remove a reservation: the attempt succeeded, so it is not a failure. */
+/** Remove a reservation, because the attempt was not a failure to sign in. */
 export async function releaseLoginAttempt(id: string, opts: Opts = {}): Promise<void> {
-  await failOpen('release', opts, (db) =>
-    db.delete(loginAttempts).where(inArray(loginAttempts.id, id.split(','))),
-  );
+  await failOpen('release', opts, async (db) => {
+    // Deleting before a slow insert has landed would miss it. This step carries on after its
+    // timeout, so the rows still go once the insert does.
+    await inserting.get(id)?.catch(() => {});
+    await db.delete(loginAttempts).where(inArray(loginAttempts.id, id.split(',')));
+  });
 }
