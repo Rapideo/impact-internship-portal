@@ -34,6 +34,8 @@ reproducible offline.
 
 - Screenshots come from **staging (impact-dev)**, which is seeded with demo data —
   never from production.
+- **Screenshots show fictional accounts only.** `capture.ts` swaps the Users table for
+  demo rows and refuses any shot that shows an address outside `example.com`. Don't bypass that check. `ONLY=users-list` recaptures one shot.
 - The "Test URL" on page 2 is intentionally a placeholder ("Shared with your
   invite") because deploy-preview links rotate. Set it to whatever durable test
   link the team should use before sharing, then re-run `render.ts`.
