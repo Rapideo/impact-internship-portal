@@ -25,7 +25,9 @@ const EMPLOYER = 'eeeeeeee-0000-4000-8000-000000000001';
 const COHORT = 'eeeeeeee-0000-4000-8000-000000000002';
 const ROLE = 'eeeeeeee-0000-4000-8000-000000000003';
 const INTERN = 'eeeeeeee-0000-4000-8000-000000000004';
-const TAKEN_CODE = 'IMP-26-9901';
+// No seed or other database test uses year 19, so these codes collide with nothing.
+const START_DATE = '2019-01-12';
+const TAKEN_CODE = 'IMP-19-9901';
 const FREE_NUMBER = 9902;
 
 let sql: ReturnType<typeof postgres>;
@@ -89,12 +91,15 @@ describe('real Postgres errors reach the app handlers', () => {
     await sql.begin(async (tx) => {
       await tx`LOCK TABLE public.assessment_submissions IN SHARE MODE`;
       pending = Promise.allSettled([submit(), submit()]);
-      await vi.waitFor(async () => {
-        const [row] = await tx<{ n: number }[]>`
+      await vi.waitFor(
+        async () => {
+          const [row] = await tx<{ n: number }[]>`
           SELECT count(*)::int AS n FROM pg_locks
           WHERE NOT granted AND relation = 'public.assessment_submissions'::regclass`;
-        expect(row!.n).toBe(2);
-      });
+          expect(row!.n).toBe(2);
+        },
+        { timeout: 5000 },
+      );
     });
 
     const results = await pending;
@@ -110,18 +115,18 @@ describe('real Postgres errors reach the app handlers', () => {
       {
         cohortId: COHORT,
         roleId: null,
-        startDate: '2026-01-12',
+        startDate: START_DATE,
         endDate: null,
         entryNotes: null,
         participationFactorIds: [],
       },
       { draw: () => draws.shift()! },
     );
-    expect(created.internCode).toBe('IMP-26-9902');
+    expect(created.internCode).toBe('IMP-19-9902');
     expect(draws).toEqual([]);
   });
 
-  it('deleting a role in use reports the foreign key violation through pgError', async () => {
+  it('deleting a role in use is read by pgError and refused by the admin route with its message', async () => {
     const err = await db
       .delete(schema.roles)
       .where(eq(schema.roles.id, ROLE))

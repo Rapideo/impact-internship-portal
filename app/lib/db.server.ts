@@ -22,3 +22,4 @@ attachDatabasePool(pool);
 
 export const db = drizzle(pool, { schema });
 export type DB = typeof db;
+export type Tx = Parameters<Parameters<DB['transaction']>[0]>[0];
