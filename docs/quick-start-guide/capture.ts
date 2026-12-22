@@ -8,6 +8,11 @@
  *   npx tsx docs/quick-start-guide/capture.ts
  *
  * Override the target with BASE_URL / ADMIN_EMAIL / ADMIN_PASSWORD env vars.
+ * Set ONLY=users-list,phases to recapture just those shots.
+ *
+ * Screenshots are public, so they show fictional accounts only: the Users table
+ * is rewritten in the browser with demo rows before its screenshot, and every
+ * shot is refused if a non-example.com address is on the page.
  */
 import { chromium, type Page, type BrowserContext } from 'playwright';
 import { mkdir } from 'node:fs/promises';
@@ -18,11 +23,65 @@ const ADMIN_EMAIL = process.env.ADMIN_EMAIL ?? 'admin@example.com';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? 'DevPassword123!';
 const OUT_DIR = join(process.cwd(), 'docs', 'quick-start-guide', 'screenshots');
 
+const ONLY = (process.env.ONLY ?? '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+/** Fictional accounts shown in the Users screenshot: email, role, employer, status. */
+const DEMO_USERS = [
+  ['admin@example.com', 'Admin', '—', 'Active'],
+  ['program.lead@example.com', 'Admin', '—', 'Active'],
+  ['former.admin@example.com', 'Admin', '—', 'Deactivated'],
+  ['riverbend@example.com', 'Employer', 'Riverbend Manufacturing', 'Active'],
+  ['bluesky@example.com', 'Employer', 'BlueSky Solar Contractors', 'Active'],
+  ['capitolcity@example.com', 'Employer', 'Capitol City Logistics', 'Invited'],
+  ['hoosierbakery@example.com', 'Employer', 'Hoosier Heritage Bakery', 'Active'],
+  ['hopebridge@example.com', 'Employer', 'Hopebridge Staffing Solutions', 'Active'],
+];
+
+/** Throws if the page shows any address outside example.com. */
+async function assertNoRealEmails(page: Page) {
+  const text = await page.evaluate(() =>
+    [
+      document.body.innerText,
+      ...Array.from(document.querySelectorAll('input, textarea')).map(
+        (el) => (el as HTMLInputElement).value,
+      ),
+    ].join('\n'),
+  );
+  const real = (text.match(/[\w.%+-]+@[\w.-]+/g) ?? []).filter(
+    (e) => !/@([\w-]+\.)*example\.com$/i.test(e),
+  );
+  // Count only: the addresses themselves don't belong in a log either.
+  if (real.length) throw new Error(`${real.length} non-example.com address(es) on the page`);
+}
+
+/** Replaces every Users row, cloning a real row of the same status for its pill. */
+async function useDemoUsers(page: Page) {
+  await page.locator('table.assessments tbody tr').first().waitFor({ timeout: 15_000 });
+  await page.evaluate((users) => {
+    const tbody = document.querySelector('table.assessments tbody')!;
+    const rows = Array.from(tbody.querySelectorAll('tr'));
+    const demo = users.map(([email, role, employer, status]) => {
+      const source = rows.find((row) => row.cells[3]?.textContent?.trim() === status);
+      if (!source) throw new Error(`no ${status} row to copy the status pill from`);
+      const row = source.cloneNode(true) as HTMLTableRowElement;
+      row.cells[0]!.textContent = email!;
+      row.cells[1]!.textContent = role!;
+      row.cells[2]!.textContent = employer!;
+      return row;
+    });
+    tbody.replaceChildren(...demo);
+  }, DEMO_USERS);
+}
+
 const results: { name: string; ok: boolean; note?: string }[] = [];
 
 async function shot(page: Page, name: string, fullPage = true) {
   await page.waitForLoadState('networkidle', { timeout: 30_000 }).catch(() => {});
   await page.waitForTimeout(600); // let fonts/charts settle
+  await assertNoRealEmails(page);
   await page.screenshot({ path: join(OUT_DIR, `${name}.png`), fullPage });
   results.push({ name, ok: true });
   console.log(`  captured ${name}`);
@@ -33,6 +92,7 @@ async function go(page: Page, path: string) {
 }
 
 async function capture(name: string, fn: () => Promise<void>) {
+  if (ONLY.length && !ONLY.includes(name)) return;
   try {
     await fn();
   } catch (err) {
@@ -60,6 +120,7 @@ async function main() {
   });
 
   // --- Sign in ---
+  await go(page, "/login");
   await page.getByLabel(/email/i).fill(ADMIN_EMAIL);
   await page.getByLabel(/password/i).fill(ADMIN_PASSWORD);
   await page.getByRole('button', { name: /sign in/i }).click();
@@ -139,6 +200,8 @@ async function main() {
 
   await capture('users-list', async () => {
     await go(page, '/admin/settings/users');
+    await page.waitForLoadState('networkidle', { timeout: 30_000 }).catch(() => {});
+    await useDemoUsers(page);
     await shot(page, 'users-list');
   });
 
@@ -190,6 +253,7 @@ async function main() {
       }
     });
     await anonPage.waitForTimeout(150);
+    await assertNoRealEmails(anonPage);
     await anonPage.screenshot({ path: join(OUT_DIR, 'intern-chooser.png'), fullPage: true });
     results.push({ name: 'intern-chooser', ok: true });
     console.log('  captured intern-chooser');
