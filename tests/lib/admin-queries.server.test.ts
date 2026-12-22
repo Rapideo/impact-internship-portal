@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll } from 'vitest';
 import {
   getAdminHomeKpis,
   listEmployersWithCohortCount,
@@ -28,9 +28,6 @@ describe.skipIf(SKIP_DB_TESTS)('admin-queries (live DB)', () => {
         'Tests require dev seed; run `npm run db:seed` before running admin-queries tests.',
       );
     }
-  });
-  afterAll(async () => {
-    /* postgres-js client closes on process exit */
   });
 
   describe('listEmployersWithCohortCount', () => {

@@ -1,6 +1,7 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from './db.server';
 import { dbService } from './db.service.server';
+import { pgError } from './pg-error';
 import { assessmentSubmissions } from '../../db/schema';
 import type { SerializedAnswers } from './question-types';
 
@@ -77,12 +78,7 @@ export async function insertAnonymousSubmission(input: {
     if (!row) throw new Error('insertAnonymousSubmission: no row returned');
     return row.id;
   } catch (err: unknown) {
-    if (
-      typeof err === 'object' &&
-      err !== null &&
-      'code' in err &&
-      (err as { code: unknown }).code === '23505'
-    ) {
+    if (pgError(err)?.code === '23505') {
       throw new AssessmentAlreadySubmittedError(input.type, input.internId);
     }
     throw err;

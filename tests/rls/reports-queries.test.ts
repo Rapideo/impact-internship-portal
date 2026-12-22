@@ -1,9 +1,9 @@
 // tests/rls/reports-queries.test.ts
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import postgres from 'postgres';
-import { drizzle } from 'drizzle-orm/postgres-js';
 import { eq } from 'drizzle-orm';
 import * as schema from '../../db/schema';
+import { db } from '../../app/lib/db.server';
 import {
   getKpis,
   getInternsByGroup,
@@ -34,11 +34,9 @@ const COHORT_NORTHSIDE = '33333333-3333-3333-3333-333333333302';
 const SEEDED_SUBMISSION_INTERN = '44444444-4444-4444-4444-444444444401';
 
 let sql: ReturnType<typeof postgres>;
-let db: ReturnType<typeof drizzle<typeof schema>>;
 
 beforeAll(async () => {
   sql = postgres(process.env.DATABASE_URL!, { max: 1 });
-  db = drizzle(sql, { schema });
   // These assertions are anchored to the seed's baseline, which has zero
   // assessment_submissions (db/seed.ts truncates the table and never refills
   // it). The rls suite shares one database and runs serially; sibling files

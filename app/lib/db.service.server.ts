@@ -1,5 +1,6 @@
-import postgres from 'postgres';
-import { drizzle } from 'drizzle-orm/postgres-js';
+import { attachDatabasePool } from '@vercel/functions';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import pg from 'pg';
 import * as schema from '../../db/schema';
 import { env } from './env.server';
 
@@ -13,27 +14,24 @@ import { env } from './env.server';
  * admin/employer paths where RLS-scoped queries are the correct safety net.
  *
  * Connection URL resolution (carry-over #77):
- * - Prefers `DATABASE_SERVICE_URL` when set so the pool client (`db.server.ts`)
- *   can be downgraded to a real `anon` Postgres role for genuine RLS
- *   enforcement.
- * - Falls back to `DATABASE_POOL_URL` so today's dev + prod environments
- *   keep working unchanged until the Supabase role provisioning lands.
+ * - Prefers `DATABASE_SERVICE_URL` when set, so the pool client (`db.server.ts`)
+ *   can be downgraded to a restricted Postgres role for genuine RLS enforcement.
+ * - Falls back to `DATABASE_POOL_URL`, so environments that set only that one
+ *   keep working.
  *
- * `tests/rls/assessment-submissions.test.ts` verifies the contract end-to-end
- * (anon-key denied, service-role inserts). `prepare: false` is required for
- * Supavisor transaction-mode compatibility (mirrors `db.server.ts`).
+ * `tests/rls/assessment-submissions.test.ts` covers the contract (anon denied,
+ * service role inserts).
  */
-const client = postgres(env.DATABASE_SERVICE_URL ?? env.DATABASE_POOL_URL, {
-  max: 1,
-  prepare: false,
-  // Serverless hardening (incident 2026-09-12): a Lambda instance is frozen between
-  // invocations and its idle pooler socket can be dropped silently; the next query on a
-  // half-open socket hangs until the platform kills the invocation. Close idle
-  // connections ourselves, recycle long-lived ones, and never wait 30 s to connect.
-  idle_timeout: 20,
-  max_lifetime: 60 * 30,
-  connect_timeout: 10,
+const pool = new pg.Pool({
+  connectionString: env.DATABASE_SERVICE_URL ?? env.DATABASE_POOL_URL,
+  max: 5,
+  idleTimeoutMillis: 5000,
+  connectionTimeoutMillis: 10000,
 });
 
-export const dbService = drizzle(client, { schema });
+// See `db.server.ts` for why the pool needs both of these.
+pool.on('error', (err) => console.error('[db.service] idle connection error', err));
+attachDatabasePool(pool);
+
+export const dbService = drizzle(pool, { schema });
 export type DBService = typeof dbService;
