@@ -1,8 +1,8 @@
 // Intern-ID chooser throttle (spec §7): ten failed confirmations from one IP
 // inside fifteen minutes refuse the eleventh. Runs under an isolated
 // x-forwarded-for so it cannot lock out intern-self-submit, which shares the
-// dev server's real client IP. In production Netlify's
-// x-nf-client-connection-ip wins, so this header cannot dodge the throttle.
+// dev server's real client IP. In production Vercel's
+// x-vercel-forwarded-for wins, so this header cannot dodge the throttle.
 import { test, expect, type Page } from '@playwright/test';
 import postgres from 'postgres';
 

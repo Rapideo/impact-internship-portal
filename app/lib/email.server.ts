@@ -16,6 +16,7 @@ export async function sendEmail(opts: {
   text: string;
   html?: string;
 }) {
+  if (!env.RESEND_FROM) throw new Error('Email is not configured: RESEND_FROM is not set');
   const resend = getResend();
   const { error } = await resend.emails.send({
     from: env.RESEND_FROM,

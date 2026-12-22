@@ -23,7 +23,7 @@ const target = (status: AccountRow['status']): AccountRow => ({
 
 function mockSession() {
   vi.spyOn(guard, 'requireAdmin').mockResolvedValue({
-    auth: { role: 'admin', employerId: null },
+    auth: { userId: 'u1', email: 'admin@example.com', role: 'admin', employerId: null },
     headers: new Headers(),
   });
   vi.spyOn(auth, 'createSupabaseServerClient').mockReturnValue({

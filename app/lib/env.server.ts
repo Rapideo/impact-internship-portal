@@ -28,8 +28,11 @@ const DESCRIPTORS = {
   // so flipping the switch later requires only re-provisioning roles in
   // Supabase and updating this env var — no code change.
   DATABASE_SERVICE_URL: { name: 'DATABASE_SERVICE_URL', required: false },
-  RESEND_API_KEY: { name: 'RESEND_API_KEY', required: true },
-  RESEND_FROM: { name: 'RESEND_FROM', required: true },
+  // Signs Better Auth's session cookies. Changing it signs everyone out.
+  BETTER_AUTH_SECRET: { name: 'BETTER_AUTH_SECRET', required: true },
+  // Optional: without them the portal sends no email.
+  RESEND_API_KEY: { name: 'RESEND_API_KEY', required: false },
+  RESEND_FROM: { name: 'RESEND_FROM', required: false },
   APP_URL: { name: 'APP_URL', required: true },
 } as const satisfies Record<string, EnvDescriptor>;
 

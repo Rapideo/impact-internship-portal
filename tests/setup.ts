@@ -13,6 +13,7 @@ const FALLBACKS = {
   SUPABASE_SERVICE_ROLE_KEY: 'fake',
   DATABASE_URL: 'postgresql://fake',
   DATABASE_POOL_URL: 'postgresql://fake',
+  BETTER_AUTH_SECRET: 'fake',
   RESEND_API_KEY: 'fake',
   RESEND_FROM: 'fake@example.com',
   APP_URL: 'http://localhost:5173',

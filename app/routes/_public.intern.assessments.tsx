@@ -31,8 +31,8 @@ import { env } from '~/lib/env.server';
 import { cohorts as cohortsTable, employers as employersTable } from '../../db/schema';
 import { lookupInternByCode } from '~/lib/identity.server';
 import { normalizeInternCode } from '~/lib/intern-code';
+import { clientIp } from '~/lib/client-ip.server';
 import {
-  clientIp,
   isThrottled,
   reserveAttempt,
   releaseAttempt,

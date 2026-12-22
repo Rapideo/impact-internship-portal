@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { decodeRoleFromJwtPayload } from '~/lib/auth.server';
+// getAuthContext, signIn and signOut are tested against a database in tests/rls/auth-sessions.test.ts.
+import { describe, it, expect } from 'vitest';
+import { decodeRoleFromJwtPayload, normaliseEmail } from '~/lib/auth.server';
 
 describe('decodeRoleFromJwtPayload', () => {
   it('returns null if claims are absent', () => {
@@ -34,42 +35,8 @@ describe('decodeRoleFromJwtPayload', () => {
   });
 });
 
-describe('getAuthContext', () => {
-  beforeEach(() => {
-    vi.resetModules();
-    vi.unmock('~/lib/auth.server');
-  });
-
-  it('returns null when getClaims errors', async () => {
-    vi.doMock('@supabase/ssr', () => ({
-      createServerClient: () => ({
-        auth: {
-          getClaims: async () => ({ data: null, error: new Error('no session') }),
-        },
-      }),
-      parseCookieHeader: () => [],
-      serializeCookieHeader: () => '',
-    }));
-    const { getAuthContext: freshGetAuthContext } = await import('~/lib/auth.server');
-    const result = await freshGetAuthContext(new Request('http://localhost/'), new Headers());
-    expect(result).toBeNull();
-  });
-
-  it('returns claims when getClaims succeeds with admin payload', async () => {
-    vi.doMock('@supabase/ssr', () => ({
-      createServerClient: () => ({
-        auth: {
-          getClaims: async () => ({
-            data: { claims: { role: 'authenticated', user_role: 'admin' } },
-            error: null,
-          }),
-        },
-      }),
-      parseCookieHeader: () => [],
-      serializeCookieHeader: () => '',
-    }));
-    const { getAuthContext: freshGetAuthContext } = await import('~/lib/auth.server');
-    const result = await freshGetAuthContext(new Request('http://localhost/'), new Headers());
-    expect(result).toEqual({ role: 'admin', employerId: null });
+describe('normaliseEmail', () => {
+  it('trims and lower-cases', () => {
+    expect(normaliseEmail('  Admin@Example.com ')).toBe('admin@example.com');
   });
 });

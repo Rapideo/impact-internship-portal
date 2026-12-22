@@ -7,7 +7,7 @@ describe('program-info action validation', () => {
 
   it('errors on missing program name', async () => {
     vi.spyOn(guard, 'requireAdmin').mockResolvedValue({
-      auth: { role: 'admin', employerId: null },
+      auth: { userId: 'u1', email: 'admin@example.com', role: 'admin', employerId: null },
       headers: new Headers(),
     });
     const fd = new FormData();
@@ -26,7 +26,7 @@ describe('program-info action validation', () => {
 
   it('errors on non-positive cohort length', async () => {
     vi.spyOn(guard, 'requireAdmin').mockResolvedValue({
-      auth: { role: 'admin', employerId: null },
+      auth: { userId: 'u1', email: 'admin@example.com', role: 'admin', employerId: null },
       headers: new Headers(),
     });
     const fd = new FormData();
@@ -45,7 +45,7 @@ describe('program-info action validation', () => {
 
   it('errors on out-of-range fiscal year start month', async () => {
     vi.spyOn(guard, 'requireAdmin').mockResolvedValue({
-      auth: { role: 'admin', employerId: null },
+      auth: { userId: 'u1', email: 'admin@example.com', role: 'admin', employerId: null },
       headers: new Headers(),
     });
     const fd = new FormData();

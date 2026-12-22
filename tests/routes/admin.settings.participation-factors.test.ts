@@ -10,7 +10,7 @@ describe('participation factors action validation', () => {
 
   it('rejects empty label rows', async () => {
     vi.spyOn(guard, 'requireAdmin').mockResolvedValue({
-      auth: { role: 'admin', employerId: null },
+      auth: { userId: 'u1', email: 'admin@example.com', role: 'admin', employerId: null },
       headers: new Headers(),
     });
     const fd = new FormData();
@@ -27,7 +27,7 @@ describe('participation factors action validation', () => {
 
   it('persists the description on update', async () => {
     vi.spyOn(guard, 'requireAdmin').mockResolvedValue({
-      auth: { role: 'admin', employerId: null },
+      auth: { userId: 'u1', email: 'admin@example.com', role: 'admin', employerId: null },
       headers: new Headers(),
     });
     const updateSpy = vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) });

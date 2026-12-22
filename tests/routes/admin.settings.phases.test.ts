@@ -7,7 +7,7 @@ describe('phases action validation', () => {
 
   it('rejects zero rows', async () => {
     vi.spyOn(guard, 'requireAdmin').mockResolvedValue({
-      auth: { role: 'admin', employerId: null },
+      auth: { userId: 'u1', email: 'admin@example.com', role: 'admin', employerId: null },
       headers: new Headers(),
     });
     const fd = new FormData();
@@ -22,7 +22,7 @@ describe('phases action validation', () => {
 
   it('rejects duplicate labels', async () => {
     vi.spyOn(guard, 'requireAdmin').mockResolvedValue({
-      auth: { role: 'admin', employerId: null },
+      auth: { userId: 'u1', email: 'admin@example.com', role: 'admin', employerId: null },
       headers: new Headers(),
     });
     const fd = new FormData();

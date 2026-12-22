@@ -8,7 +8,7 @@ const INTERN_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 
 function mockAdmin() {
   vi.spyOn(guard, 'requireAdmin').mockResolvedValue({
-    auth: { role: 'admin', employerId: null },
+    auth: { userId: 'u1', email: 'admin@example.com', role: 'admin', employerId: null },
     headers: new Headers(),
   });
 }
