@@ -22,7 +22,10 @@ Both scripts run with the repo's existing Playwright + Chromium — no extra dep
 # 1. (Only if you want fresh screenshots) re-capture from a populated env.
 #    Always name the site. The default is staging of the old system.
 #    The demo password comes from ADMIN_PASSWORD; its default is the old, published one.
-BASE_URL=<staging address, set at Task 13> ADMIN_PASSWORD='<demo admin password>' npx tsx docs/quick-start-guide/capture.ts
+#    Run one line at a time, so that the password stays out of the shell history.
+read -rsp 'Demo admin password: ' P; echo
+BASE_URL='<staging address, set at Task 13>' ADMIN_PASSWORD="$P" npx tsx docs/quick-start-guide/capture.ts
+unset P
 
 # 2. Render the PDF (uses the committed screenshots — no live env required).
 npx tsx docs/quick-start-guide/render.ts

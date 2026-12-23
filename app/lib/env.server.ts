@@ -21,9 +21,9 @@ const DESCRIPTORS = {
   // DATABASE_POOL_URL. The intent (carry-over #77) is to let the pool client
   // downgrade to a real `anon` Postgres role for genuine RLS enforcement while
   // the service client keeps a BYPASSRLS connection for the anonymous-intern
-  // submission path. Today (dev) both vars point at the same BYPASSRLS URL,
-  // so flipping the switch later requires only a restricted database login
-  // and updating this env var — no code change.
+  // submission path. Changing the variables alone is not enough: `db` also serves
+  // sign-in, admin work and employer reads, which rely on bypassing RLS. Those must
+  // first move to `withUserDb` or another login.
   DATABASE_SERVICE_URL: { name: 'DATABASE_SERVICE_URL', required: false },
   // Signs Better Auth's session cookies. Changing it signs everyone out.
   BETTER_AUTH_SECRET: { name: 'BETTER_AUTH_SECRET', required: true },

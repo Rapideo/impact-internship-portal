@@ -29,8 +29,11 @@ Both scripts run with the repo's existing Playwright + Chromium.
 ```bash
 # 1. Only when the UI has changed: re-capture from staging. Always name the site: the default is
 #    staging of the old system, and the default passwords are the old, published ones.
-BASE_URL=<staging address, set at Task 13> ADMIN_PASSWORD='<demo admin password>' \
-  EMPLOYER_PASSWORD='<demo employer password>' npx tsx docs/role-guides/capture.ts
+#    Run one line at a time, so that the passwords stay out of the shell history.
+read -rsp 'Demo admin password: ' P; echo
+read -rsp 'Demo employer password: ' E; echo
+BASE_URL='<staging address, set at Task 13>' ADMIN_PASSWORD="$P" EMPLOYER_PASSWORD="$E" npx tsx docs/role-guides/capture.ts
+unset P E
 
 # 2. Render the PDFs from the committed screenshots (no live environment needed).
 npx tsx docs/role-guides/render.ts            # all three

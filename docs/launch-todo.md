@@ -15,8 +15,9 @@ Plan: `docs/superpowers/plans/2026-12-22-vercel-neon-migration.md`. Runbook: `do
 - [ ] **Decide the production address** (Matt, before Task 14). It is needed for `APP_URL`, the logo in emails, and the guides.
 - [ ] **Production cutover** (Task 14). Needs Matt's go-ahead.
 - [ ] **Update and re-render the guides** (Task 15). Their READMEs list what is out of date.
-- [ ] **Clean up 30 days after cutover** (Task 15). Matt approves each deletion separately: the Netlify app site, `impact-dev`,
-      `impact-prod`. Then remove `keepalive.yml`, `netlify.toml`, `supabase/templates/`, the Supabase entries in `.mcp.json`, and the
+- [ ] **Clean up 30 days after cutover** (Task 15). First check that nothing was added to `impact-prod` after the copy, and
+      take a final export of both Supabase projects. Store it where Matt agrees (never in this repo) and check that it opens. Then,
+      with Matt's separate approval for each, delete the Netlify app site, `impact-dev` and `impact-prod`. Then remove `keepalive.yml`, `netlify.toml`, `supabase/templates/`, the Supabase entries in `.mcp.json`, and the
       copy script. The prototype's Netlify site stays.
 
 ## Client punchlist 9.11.26 (Koehler Partners / IMPACT program team)
@@ -177,8 +178,9 @@ Neither was a branding problem; both were found while verifying the rename.
       `keepalive.yml` goes with them.
 - [ ] **`#77` Separate database logins.** Partly done on the migration branch: employer writes now really run under the access rules,
       because `withUserDb` switches to the `authenticated` role. Still true: `db` and `dbService` use one login, which bypasses RLS,
-      so employer reads and all admin work are limited only by the queries. To finish: a restricted login for `DATABASE_POOL_URL`, and
-      `DATABASE_SERVICE_URL` for the other one.
+      so employer reads and all admin work are limited only by the queries. To finish, **do not just change the variables**: `db` also
+      serves sign-in, admin work and employer reads, which would break under a restricted login. Move those to `withUserDb` or another
+      login first.
 - [ ] **Remove the bootstrap test admin** if no longer needed — impact-prod has two
       admin accounts for the same person, one of them from the bootstrap. The copy brings both across. Easiest after cutover, in
       Settings → Users.

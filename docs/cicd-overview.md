@@ -7,7 +7,7 @@ How code gets from a developer's laptop to the live portal, for readers who are 
 > pipeline ships **code**. It never touches the **database**: a person applies table changes, access rules and starting data.
 
 > **Until cutover:** this page describes the new setup on Vercel and Neon, which does not exist yet (2026-12-23). The live site
-> still runs on Netlify and Supabase. Its version of this page is on `main`: `git show main:docs/cicd-overview.md`.
+> still runs on Netlify and Supabase. Its version of this page is on `main`: `git fetch origin`, then `git show origin/main:docs/cicd-overview.md`.
 
 ## Who does what
 
@@ -45,7 +45,7 @@ Without one, the app does not start. Use staging to look at a change.
 5. **Matt checks staging and approves.** Passing tests show that the code is correct, not that the change is right.
 6. **Merge**, with "Squash and merge". Vercel builds `main` and puts it live. There is no further button to press, so **merging is
    the release**.
-7. **Reset staging**: `git push --force origin main:staging`.
+7. **Reset staging**: `git fetch origin && git push --force origin origin/main:staging`.
 
 ## What is automatic, and what is not
 
@@ -76,7 +76,7 @@ The database scripts check which database they are given and refuse any they do 
 ## Undoing a bad deploy
 
 In Vercel, open the last good production deployment and choose **Instant Rollback**. It takes effect at once, without a new build.
-Check in Vercel that later merges go live again: after a rollback they may wait until you promote one.
+**After a rollback, new merges do not go live until you promote a deployment.**
 
 This brings back old code, not old data. To recover data, use a Neon snapshot, with Matt's approval.
 

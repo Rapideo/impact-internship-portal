@@ -6,8 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 The **IMPACT Internship Assessment Portal** (client-facing name: Equus Portal) is a web app for an Indiana internship program. It tracks each intern's intake (Entry Assessment), competency assessments (several phases, completed by admins or employers), one-time self-assessments, and 90-day and 180-day employment outcomes.
 
-Three audiences: admins, employers and anonymous interns. Everything in the original plan is built, including the Reports dashboards (`/admin/reports`, `/employer/reports`). Open items: `docs/launch-todo.md`. The autumn 2026 tester round found no defects.
-
+Three audiences: admins, employers and anonymous interns. Everything in the original plan is built, including the Reports dashboards (`/admin/reports`, `/employer/reports`). Open items: `docs/launch-todo.md`.
 Next planned work, not yet specced: a video library fed by videos made with Primer (Rapideo's own tool). Brainstorm, then spec, before building it.
 
 ## Until cutover: what is live today
@@ -15,9 +14,9 @@ Next planned work, not yet specced: a video library fed by videos made with Prim
 This code is the new system: Vercel, Neon Postgres and Better Auth. **It is not live yet.** As of 2026-12-23 nothing exists in Vercel or Neon.
 
 - **Live today:** `impact-portal-app.netlify.app`, on Netlify with the Supabase project `impact-prod`. Staging is `staging--impact-portal-app.netlify.app` on the Supabase project `impact-dev`. Both run the older code on `main`.
-- **To change the live site,** work from `main`. Its own `CLAUDE.md` and docs describe that system. Do not use this file for it.
+- **To change the live site,** work from `origin/main`. Its own `CLAUDE.md` and docs describe that system. Do not use this file for it.
 - **Never run this code on Netlify.** `netlify.toml` skips every build, but build hooks and `netlify deploy` ignore that. There, a visitor could choose their own address and get past both attempt limits (`app/lib/client-ip.server.ts`).
-- **Never point this code at a Supabase database.** The database scripts refuse. `npm run dev` does **not** check: see Local development.
+- **Never point this code at a Supabase database.** The database scripts and the development server refuse one; a built app does not check.
 - **Merging this branch is the production cutover.** Do it only at the merge step of Task 14 in `docs/deployment.md`, with Matt's approval.
 - `impact-dev` holds the program team's real testing data. Leave it alone; it is also the source of the staging copy.
 - `.mcp.json` still gives access to both Supabase databases. `supabase-prod` is read-only; keep it so. `supabase-dev` can write; ask Matt before changing anything.
@@ -41,7 +40,7 @@ Check these before inventing answers about scope, field names or flows.
 
 ## Prototype
 
-The prototype no longer lives in this repo — the duplicate copy was removed 2026-05-11 (`4d2c37f`). The frozen 34-page prototype, its `app.js` API reference and full history are in `Rapideo/impact-prototype` (local clone `C:\Projects\impact-prototype\`, live at `impact-internship-portal.netlify.app`, its own Netlify site, which the migration does not touch). What remains here is `Prototypes/impact-prototype.zip` — an archive snapshot of that original project, committed 2026-09-21 for posterity; don't unpack or edit it in place.
+The prototype does not live in this repo. The frozen 34-page prototype, its `app.js` API reference and full history are in `Rapideo/impact-prototype` (local clone `C:\Projects\impact-prototype\`, live at `impact-internship-portal.netlify.app`, its own Netlify site, which the migration does not touch). What remains here is `Prototypes/impact-prototype.zip` — an archive snapshot; don't unpack or edit it.
 
 **Key prototype facts that the production rebuild inherits:**
 - Admin navbar order: Home · Interns · Assessments · Reports · Settings · admin-chip.
@@ -96,17 +95,18 @@ Branch `main`. GitHub: `https://github.com/Rapideo/impact-internship-portal.git`
 - **CI** (`.github/workflows/ci.yml`) runs on PRs to `main` and pushes to `main`. Five jobs: `Sanity checks (stub)`, `Lint & Typecheck` (also builds), `Vitest (unit)`, `Vitest (integration + RLS) on supabase start`, `Playwright`. The two database jobs use a plain `postgres:18` service container. The fourth job's name is out of date on purpose, because branch protection may match on it.
 - **PR workflow**: branch (`feat/`, `fix/`, `chore/`, `docs/`, `test/`, `refactor/`), push, `gh pr create`, green CI, **staging check (below)**, Matt's approval, `gh pr merge --squash --delete-branch`.
 - **STAGING BEFORE PRODUCTION: standing rule.** Nothing reaches production until Matt has seen it working on staging. This applies to every change, however small or well tested. Green CI proves the code is correct, not that the change is *right*.
-  - `main` is the production branch, so a plain merge goes to production first. Put the branch on staging instead: `git push --force origin <branch>:staging`. (Between Task 13 and cutover the branch is `vercel-staging`, not `staging`.)
+  - `main` is the production branch, so a plain merge goes to production first. Put the branch on staging instead: `git push --force origin <branch>:staging`. (Until cutover, `staging` belongs to the live site: never push this branch there. Between Task 13 and cutover push it to `vercel-staging`. Before Task 13 it has no staging.)
   - If the change needs a migration, apply it to the staging database first.
   - Merging is a production deploy. Get Matt's explicit approval every time. An earlier approval never carries over, nor does one given for another PR number.
-  - After merging, reset staging: `git push --force origin main:staging`. Otherwise `sync-staging.yml`, which moves `staging` along with `main`, fails, because it never overwrites a parked branch.
+  - After merging, reset staging: `git fetch origin && git push --force origin origin/main:staging`. Not the local `main`, which is usually behind. Otherwise `sync-staging.yml`, which moves `staging` along with `main`, fails, because it never overwrites a parked branch.
 - **Dependabot** (`.github/dependabot.yml`) runs weekly. Minor and patch updates arrive as one grouped PR; majors arrive alone. Majors of React, TypeScript, React Router, Vite, ESLint and Vitest are ignored, because each must move together with its plugins as planned work. Close a lone major that fails CI with a reason and add it to that list. `resend` 4 to 6 (#182) waits for the email provider decision.
 
 ### Secrets and private files
 
 - Never commit credentials, real email addresses, tester names or data: not in files, commits, PRs or CI logs.
 - `.env.local`, `.env.test`, `.env.test.local` and anything matching `.env.*.local` are ignored by git. Any other `.env.<name>`, such as `.env.prod`, is **not**.
-- `.env.prod.local` holds the `impact-prod` database password, for the live site and the production copy. Load it for nothing else.
+- `.env.prod.local` holds the `impact-prod` database password, for the live site. **Never source it in a shell used for this code.** For the production copy, paste the URL at the runbook's prompt.
+- **Never run `vercel env pull` or `vercel pull` in this folder.** They write remote values to files here, and most `db:*` scripts read `.env.local`. `vercel integration add` pulls too, unless given `--no-env-pull`.
 - `_secrets/` (credential notes) and `client-docs/` (client files) are in the folder but ignored by git. Never `git add -f` them. After changing `.gitignore`, check: `git check-ignore -v _secrets client-docs`. The password manager is the real store for credentials.
 
 ## Hosting and databases
@@ -123,7 +123,7 @@ Branch `main`. GitHub: `https://github.com/Rapideo/impact-internship-portal.git`
 - **Previews have no database credentials, so a preview can never reach real data.** The server needs `DATABASE_POOL_URL` to start, so expect every page of a preview to fail. Review on staging.
 - **A build never touches a database.** Migrations, policies, seeds and accounts are applied by hand, per environment.
 - Every production write, paid resource and deletion needs Matt's approval at the time. Take a Neon snapshot before a production write.
-- Variables the deployed app reads: `DATABASE_POOL_URL` (pooled host), `APP_URL`, `SESSION_SECRET`, `BETTER_AUTH_SECRET`; optional `DATABASE_SERVICE_URL`, `RESEND_API_KEY` with `RESEND_FROM`, `SENTRY_DSN`, `SENTRY_ENVIRONMENT`. `DATABASE_URL` (direct host) is for scripts. `env.server.ts` reads each one on use and throws if a required one is missing. Secrets differ per environment. A changed variable needs a new deploy.
+- Variables the deployed app reads: `DATABASE_POOL_URL` (pooled host), `APP_URL`, `SESSION_SECRET`, `BETTER_AUTH_SECRET`; optional `DATABASE_SERVICE_URL`, `RESEND_API_KEY` with `RESEND_FROM`, `SENTRY_DSN`, `SENTRY_ENVIRONMENT`. `DATABASE_URL` (direct host) is for scripts. `env.server.ts` reads the database, `APP_URL`, email and Better Auth ones on use, and throws if a required one is missing. `SESSION_SECRET` and the Sentry ones are read elsewhere. Secrets differ per environment. A changed variable needs a new deploy.
 - `APP_URL` must be the exact public address. Better Auth and every one-time link use it.
 - Everything but production sends `X-Robots-Tag: noindex`, from `VERCEL_TARGET_ENV`. That needs "system environment variables" switched on in the Vercel project.
 - `vercel.json` holds the security headers. `tests/guards/hosting-config.test.ts` pins them.
@@ -137,11 +137,12 @@ Branch `main`. GitHub: `https://github.com/Rapideo/impact-internship-portal.git`
 | `db:migrate`, `db:push`, `db:studio` | `DATABASE_URL` | local, staging, production |
 | `db:apply-policies` | `DATABASE_URL` | local, staging, production |
 | `admin:create` | `DATABASE_POOL_URL` | local, staging, production |
-| `db:seed`, `db:seed:demo` | `DATABASE_URL` | local, staging |
+| `db:seed` | `DATABASE_URL` | local |
+| `db:seed:demo` | `DATABASE_URL` | local, staging |
 | `db:seed-prod` | `PROD_DATABASE_URL`, else `DATABASE_URL` | production |
 | `db:copy` | `SOURCE_DATABASE_URL`, `DATABASE_URL` | impact-dev to staging, impact-prod to production, nothing else |
 
-- **`db:seed` wipes every table except the login ones, and it is allowed on staging.** Staging will hold the testers' data. Never seed it without Matt's approval.
+- **`db:seed` wipes every table except the login ones, so it runs on a local database only.** Never widen that: staging holds the testers' data. `db:seed:demo` only adds rows; ask Matt before running it on staging.
 - Never use `db:push`: it changes tables without a migration.
 - These scripts, except `db:copy`, load `.env.local`, but variables already set win. For a remote database, set the URL for that one command (see `docs/deployment.md`). Never store a remote URL in this repo's folder.
 - `admin:create` cannot change an existing account's password. Use **Create reset link** in Settings → Users.
@@ -172,7 +173,7 @@ npm run db:seed:demo                         # optional: realistic volume for Re
 npm run dev                                  # http://localhost:5173; stop the database with db:local:stop
 ```
 
-- **`npm run dev` uses whatever `.env.local` says and does not check the database.** An old `.env.local` holds `impact-dev`, the testers' real data. Source `.env.test.local` first, as above, or put the local URLs in `.env.local`. Remove `DATABASE_SERVICE_URL` from it too. `APP_URL`, `SESSION_SECRET` and `BETTER_AUTH_SECRET` come from `.env.local` (`.env.example` explains them).
+- **`npm run dev` refuses any database that is not local.** An old `.env.local` holds `impact-dev`, the testers' real data. Source `.env.test.local` first, as above, or put the local URLs in `.env.local`. Remove `DATABASE_SERVICE_URL` and `RESEND_*` from it. `APP_URL`, `SESSION_SECRET` and `BETTER_AUTH_SECRET` come from `.env.local` (`.env.example` explains them).
 - The tests use this same local database and delete rows in it. Run `db:seed` again if your data looks wrong.
 - `db:seed` is small: 6 interns, no submissions. It wipes the data tables but keeps every account, its role and its employer, or changes nothing. `db:seed:demo` only adds, and can run again safely.
 
@@ -212,7 +213,7 @@ npm run dev                                  # http://localhost:5173; stop the d
 - An account is an `auth.users` row plus a `profiles` row, always written together. A password is an `auth.accounts` row. Create accounts through `users.server.ts`, never by hand.
 - An account cannot sign in unless `email_verified` is true and `deactivated_at` is empty. `email_verified = false` means "invited".
 - Passwords: 12 characters or more, at most 72 bytes, bcrypt. Passwords from Supabase keep working. Hashing runs one job at a time (`password.server.ts`), because parallel hashing starved the sign-in limiter. When its queue is full, people see a "busy" message.
-- **Sign-in limit**: 10 failures in 15 minutes, per address and per email (`login-throttle.server.ts`). It records the attempt first and removes it on success; keep that order. If the database is slow it lets people in. Reset requests have their own limit.
+- **Sign-in limit**: 10 failures in 15 minutes, per address and per email (`login-throttle.server.ts`). It records the attempt first and removes it on success; keep that order. If the database is slow, the attempt goes through unlimited; the password is still checked. Reset requests have their own limit.
 - **Client address**: only `clientIp()` (`client-ip.server.ts`), which trusts `x-vercel-forwarded-for`. Never trust another host's header.
 - Show one message for a wrong password, unknown email, and invited or deactivated account. Never reveal who has an account.
 
@@ -258,7 +259,7 @@ npm run dev                                  # http://localhost:5173; stop the d
 
 Intern submissions to `assessment_submissions` use `dbService` (`app/lib/db.service.server.ts`), which bypasses RLS because the policies block anonymous writes. The narrow contract: action handler → revalidate identity via `getCurrentInternIdentity` → `insertAnonymousSubmission()`. **`dbService` has exactly two sanctioned anonymous callers: this submission path (with `getOneShotSubmission`, which reads it) and the identity throttle (`app/lib/identity-throttle.server.ts`). Never add a third.** Admin writes use `db`.
 
-**#77 is still open:** `db` and `dbService` connect with the same login. Employer writes no longer depend on that, because `withUserDb` switches role. To finish it, give `DATABASE_POOL_URL` a restricted login and `DATABASE_SERVICE_URL` the one that bypasses RLS. The code already supports it.
+**#77 is still open:** `db` and `dbService` connect with the same login. Employer writes no longer depend on that, because `withUserDb` switches role. **Do not just change the variables.** `db` also serves sign-in, all admin work and employer reads, and those rely on bypassing RLS: with a restricted login they would fail or show nothing. Move them to `withUserDb` or another login first. Only `dbService` already has a variable of its own (`DATABASE_SERVICE_URL`).
 
 ### One-shot enforcement
 
@@ -322,10 +323,7 @@ After a reset, `/auth/reset` also signs out whoever was signed in in that browse
 - `<AssessmentForm>` (used by exit-survey): `actionPath`, `questions`, `initialAnswers`, `errors`, `setLevelError`, `submitLabel`, `modalTitle`, `modalBody`, `readOnly`. **No separate `<ExitEmployerSurveyForm>`** — that name in plan drafts is fictional.
 - **"Submit" is the word** on every assessment form (decided 2026-09-14 after KP testers could not tell Save from Submit): buttons say *Submit Assessment / Submit Changes / Submit Survey*, the competency confirm modal's title is `"${submitLabel}?"` with a *Submit* confirm, and post-submit toasts say "submitted". Only the intern one-shot forms are locked after submit; the modal body on admin/employer forms says they stay editable. Don't reintroduce "Save" on these.
 - Both forms submit `answers` as a JSON-stringified blob in formData (+ a separate `phase` field for competency). Actions parse with `JSON.parse(String(formData.get('answers') ?? '{}'))`. **Never** call `serializeAnswers(formData, questions)` — the real signature takes already-parsed answers.
-
-### Toast provider wraps any layout whose children call useToast()
-
-Admin layout does this; employer layout now does too (SP5 Phase L caught a latent crash). If you add a third role/layout, remember.
+- Any layout whose children call `useToast()` must wrap them in the toast provider. The admin and employer layouts do; a new one must too.
 
 ### CSS class registry (avoid plan-doc traps)
 
@@ -369,7 +367,6 @@ Interns are identified by a portal-assigned **Intern ID**, `IMP-YY-NNNN` (e.g. `
 - **`<InternCode>` (`.intern-code`, `.intern-code--lg`) is the one way to render an ID.**
 - **Chooser order is Employer → Cohort → Intern ID**; the action runs throttle → normalise → cohort∈employer → lookup → sign, and returns ONE message for unknown-ID and wrong-cohort.
 - **Throttle**: ≥10 failures/IP/15 min (`identity_attempts`, `dbService` only, RLS on with no policies). Fails open. The action reserves the failure row before the lookup and releases it on success (reserve-then-count) so a parallel burst cannot exceed the threshold; do not reorder the action. The address comes from `clientIp()`. Browser tests that fail on purpose each send their own `x-forwarded-for` address, and clear it.
-- **Legacy cookies** (name-shaped payload) fail the type guard and fall back to the chooser.
 - **There are no name columns.** They were dropped in September 2026. Do not reintroduce a name field under any label — the client asked for none, and the roster lives offline.
 - **Every intern rendering is `<InternCode>`.** The interns list, the Assessments-hub picker and the cohort-members table have the ID as their only identity column (`strong`). `.name-initial` avatars remain for employer/role names only.
 - **Seeds**: `SEED_INTERNS` carry only `internCode` (fixed values, see `db/seed-data/interns.ts`); the demo seed derives codes deterministically per index.

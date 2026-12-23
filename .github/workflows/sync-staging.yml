@@ -53,5 +53,5 @@ jobs:
           fi
           echo "::error::staging has diverged from main and was NOT updated."
           echo "::error::It is probably pointed at an unmerged test branch."
-          echo "::error::Reset it once you're done: git push --force origin main:staging"
+          echo "::error::Reset it once you're done: git fetch origin && git push --force origin origin/main:staging"
           exit 1

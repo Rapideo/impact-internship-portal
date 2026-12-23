@@ -21,7 +21,7 @@ Windows, in Git Bash. Needs Node 22 and PostgreSQL 18 (or `PG_BIN` set to its `b
 
 ```bash
 npm install
-cp -n .env.example .env.local                # new checkout only; then set the two secrets in it
+cp -n .env.example .env.local                # new checkout only; see below
 npm run db:local:start                       # private Postgres on 127.0.0.1:5434
 set -a; source .env.test.local; set +a       # use that database in this shell
 npm run db:migrate
@@ -32,7 +32,10 @@ npm run db:seed                              # after the accounts: it gives them
 npm run dev                                  # http://localhost:5173
 ```
 
-`npm run dev` uses the database in `.env.local` unless the shell has another, and does not check which one it is. Source
+In a new `.env.local`, set `SESSION_SECRET` and `BETTER_AUTH_SECRET`, and blank `RESEND_API_KEY` and `RESEND_FROM`. With the example
+values the app thinks email is on and tries to send.
+
+`npm run dev` uses the database in `.env.local` unless the shell has another, and refuses one that is not local. Source
 `.env.test.local` first, every time.
 
 `npm run db:seed:demo` adds enough made-up data to fill the reports. `npm run db:local:stop` stops the database.
