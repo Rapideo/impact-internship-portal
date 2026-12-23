@@ -126,7 +126,8 @@ Branch `main`. GitHub: `https://github.com/Rapideo/impact-internship-portal.git`
 - Variables the deployed app reads: `DATABASE_POOL_URL` (pooled host), `APP_URL`, `SESSION_SECRET`, `BETTER_AUTH_SECRET`; optional `DATABASE_SERVICE_URL`, `RESEND_API_KEY` with `RESEND_FROM`, `SENTRY_DSN`, `SENTRY_ENVIRONMENT`. `DATABASE_URL` (direct host) is for scripts. `env.server.ts` reads the database, `APP_URL`, email and Better Auth ones on use, and throws if a required one is missing. `SESSION_SECRET` and the Sentry ones are read elsewhere. Secrets differ per environment. A changed variable needs a new deploy.
 - `APP_URL` must be the exact public address. Better Auth and every one-time link use it.
 - Everything but production sends `X-Robots-Tag: noindex`, from `VERCEL_TARGET_ENV`. That needs "system environment variables" switched on in the Vercel project.
-- `vercel.json` holds the security headers. `tests/guards/hosting-config.test.ts` pins them.
+- Vercel stops a request after 30 seconds (`config` in `app/root.tsx`), and Postgres a query after 20: `statement_timeout`, set by hand on each environment's database login.
+- `vercel.json` holds the security headers. `tests/guards/hosting-config.test.ts` pins them and the 30 seconds.
 
 ### Which database a script may touch
 

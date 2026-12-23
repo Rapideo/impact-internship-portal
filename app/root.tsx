@@ -14,6 +14,13 @@ import authCss from './styles/auth.css?url';
 import employerShellCss from './styles/employer-shell.css?url';
 import reportsCss from './styles/reports.css?url';
 
+/**
+ * Read by Vercel's preset when it builds; every page inherits it. Seconds until Vercel stops a
+ * stuck request, which holds a database connection until then. Keep it above the
+ * `statement_timeout` of the database login (docs/deployment.md).
+ */
+export const config = { maxDuration: 30 };
+
 export const links: Route.LinksFunction = () => [
   { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
   { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossOrigin: 'anonymous' },

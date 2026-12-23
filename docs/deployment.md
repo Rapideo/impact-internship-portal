@@ -166,7 +166,7 @@ Notes marked with a letter are under the steps.
 **Fill the staging database**
 
 21. Create the tables and access rules on Neon `staging`. See "Working on a remote database".
-22. Check the access rules. See "Checking the access rules".
+22. Check the access rules, then set the time limit for queries. See "Checking the access rules" and "Limiting how long a query may run".
 23. Copy the data from `impact-dev`, dry run first. See "Copying the data". Expected: 22 accounts, 27 employers, 143 interns,
     244 submissions, unless testers changed something since 2026-12-22. Explain any difference.
 
@@ -226,6 +226,7 @@ Notes:
   `x-vercel-forwarded-for`.
 - 20 loads at once of each of `/admin`, `/admin/reports` and `/intern/assessments`, with no error or hang.
 - The security headers on ordinary pages and on `/auth/reset`; `X-Robots-Tag: noindex`; functions run in `iad1`.
+- `vercel inspect <deployment address> --json` shows a `timeout` of 30 for the function.
 - An error arrives in Sentry, without private values: as an admin, open `/admin/settings/employers/test`. It shows an error page on
   purpose.
 - What Vercel's log prints for that error: no private values.
@@ -267,7 +268,7 @@ Notes:
 
 14. **GATE.** Get Matt's approval for the production writes in steps 15 to 20.
 15. Create the tables and access rules on Neon's main branch. See "Working on a remote database".
-16. Check the access rules. See "Checking the access rules".
+16. Check the access rules, then set the time limit for queries. See "Checking the access rules" and "Limiting how long a query may run".
 17. In Neon, switch on the snapshot schedule and take a snapshot named `before-copy`. Check: it is in the list.
 18. Do the dry run of the production copy. See "Copying the data". **Do not run `db:seed-prod`**: the copy would then refuse.
 19. Tell the people who use the old site: **from now until the redirect in step 35, nothing entered there comes across.** Then run
@@ -343,6 +344,30 @@ SELECT pg_has_role(current_user, 'authenticated', 'SET');   -- true
 ```
 
 Without the policies, employer saves fail and nothing in the logs says why.
+
+## Limiting how long a query may run
+
+A stuck query holds one of the app's few database connections. Vercel stops the request after 30 seconds (`app/root.tsx`), but the
+query can go on in the database, so the login has a shorter limit of its own. In Neon's SQL editor, on the right branch, with the login
+the app uses:
+
+```sql
+ALTER ROLE CURRENT_USER SET statement_timeout = '20s';
+```
+
+It counts for new connections only. Check it through the **pooled** URL, as the app connects, in Git Bash, one line at a time:
+
+```bash
+read -rsp 'Pooled URL: ' V; echo
+"/c/Program Files/PostgreSQL/18/bin/psql" "$V" -c 'SHOW statement_timeout' -c 'SELECT pg_sleep(25)'
+unset V
+```
+
+Expected: `20s`, then after 20 seconds `canceling statement due to statement timeout`. If it still shows `0`, the pooler is using older
+connections: wait a few minutes and try again.
+
+The scripts use the same login, so a migration that needs longer must start with `SET LOCAL statement_timeout = 0`. A new Neon branch
+takes the limit over from its parent. Check it again after restoring a snapshot.
 
 ## Counting the live data
 

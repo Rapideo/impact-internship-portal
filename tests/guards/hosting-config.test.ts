@@ -6,7 +6,10 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { RouteConfigEntry } from '@react-router/dev/routes';
+import { vercelPreset } from '@vercel/react-router/vite';
 import * as entry from '~/entry.server';
+import routeConfig from '../../app/routes';
 
 const ROOT = join(__dirname, '..', '..');
 const read = (file: string) => readFileSync(join(ROOT, file), 'utf8');
@@ -99,6 +102,41 @@ describe('Node', () => {
     const routes = readdirSync(join(ROOT, 'app/routes')).filter((file) => /\.tsx?$/.test(file));
     for (const file of ['root.tsx', ...routes.map((route) => `routes/${route}`)]) {
       expect(read(`app/${file}`), file).not.toMatch(/runtime: ['"]edge/);
+    }
+  });
+});
+
+describe('the time limit', () => {
+  /** The settings Vercel's preset gives the function behind each page: it names it after them. */
+  async function functionSettings() {
+    const { serverBundles } = await vercelPreset().reactRouterConfig!({
+      reactRouterUserConfig: {},
+    });
+    type Branch = Parameters<NonNullable<typeof serverBundles>>[0]['branch'];
+    const found: Record<string, unknown> = {};
+    async function visit(entries: RouteConfigEntry[], above: Branch) {
+      for (const { file, path, index, children } of entries) {
+        const route = { id: file, path, index, file: join(ROOT, 'app', file) };
+        const branch = [...above, route];
+        if (children) await visit(children, branch);
+        else {
+          const name = await serverBundles!({ branch });
+          const settings = Buffer.from(name.replace(/^nodejs_/, ''), 'base64url').toString();
+          found[file] = JSON.parse(settings);
+        }
+      }
+    }
+    const root = { id: 'root', path: '', file: join(ROOT, 'app/root.tsx') };
+    await visit(await routeConfig, [root]);
+    return found;
+  }
+
+  // A stuck request holds a database connection until it is stopped. Vercel's default is 300.
+  it('is 30 seconds for every page, all in one function', { timeout: 30_000 }, async () => {
+    const pages = await functionSettings();
+    expect(Object.keys(pages).length).toBeGreaterThan(40);
+    for (const [page, settings] of Object.entries(pages)) {
+      expect(settings, page).toEqual({ maxDuration: 30, runtime: 'nodejs' });
     }
   });
 });
