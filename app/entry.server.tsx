@@ -14,7 +14,7 @@ import type {
   HandleErrorFunction,
 } from 'react-router';
 import { createReadableStreamFromReadable } from '@react-router/node';
-import { ServerRouter } from 'react-router';
+import { isRouteErrorResponse, ServerRouter } from 'react-router';
 import { isbot } from 'isbot';
 import type { RenderToPipeableStreamOptions } from 'react-dom/server';
 import { renderToPipeableStream } from 'react-dom/server';
@@ -47,8 +47,18 @@ function hideFromSearch(headers: Headers): void {
 // captureException is inert — safe in dev/CI/preview. `logErrors` preserves the
 // console output that the host's function logs rely on.
 const reportError = Sentry.createSentryHandleError({ logErrors: true });
-export const handleError: HandleErrorFunction = (error, args) =>
-  reportError(safeError(error), args);
+export const handleError: HandleErrorFunction = (error, args) => {
+  void reportError(safeError(underlyingError(error)), args);
+};
+
+/** For a page that does not exist and the like, React Router wraps the error that says which. */
+function underlyingError(error: unknown): unknown {
+  try {
+    return (isRouteErrorResponse(error) && 'error' in error && error.error) || error;
+  } catch {
+    return error;
+  }
+}
 
 /** The requests the browser makes for data once the app is running. */
 export const handleDataRequest: HandleDataRequestFunction = (response, { request }) => {

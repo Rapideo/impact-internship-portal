@@ -1,6 +1,7 @@
 // Runs the app's real Sentry setup and entry.server behind a real HTTP server, and searches
 // everything that would have been sent. A stand-in transport collects it: nothing leaves.
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { inspect } from 'node:util';
@@ -144,6 +145,127 @@ const submitForm = (path: string) =>
     },
     body: new URLSearchParams({ password: SECRETS.body, answers: SECRETS.body }),
   });
+
+/** Errors that break code reading them, with a secret in what that code would see. */
+const HOSTILE: [string, () => Error][] = [
+  ['an undefined message', () => Object.assign(databaseError(), { message: undefined })],
+  ['an object message', () => Object.assign(new Error(), { message: { a: SECRETS.message } })],
+  ...['message', 'cause', 'other'].map((name): [string, () => Error] => [
+    `a throwing \`${name}\` getter`,
+    () =>
+      Object.defineProperty(new Error('x'), name, {
+        enumerable: true,
+        get() {
+          throw new Error(`GET /auth/reset?token=${SECRETS.query} ${SECRETS.message}`);
+        },
+      }),
+  ]),
+];
+
+describe('when an error cannot be filtered', () => {
+  /** Breadcrumbs a request leaves: one by the usual route, one that skips `beforeBreadcrumb`. */
+  const leaveBreadcrumbs = (scope: SentrySdk.Scope) => {
+    const address = `/auth/reset?token=${SECRETS.query}`;
+    const crumb = { message: `GET ${address}`, data: { 'http.query': address } };
+    Sentry.addBreadcrumb(crumb);
+    scope.addBreadcrumb(crumb);
+    scope.setTransactionName(address);
+  };
+
+  // Not the one whose message throws: the SDK fails on it for good, and can no longer flush.
+  // The app's own errors go through `safeError` first.
+  const accepted = HOSTILE.filter(([name]) => !name.includes('`message`'));
+  it.each(accepted)('sends nothing private for %s', async (_name, make) => {
+    Sentry.withIsolationScope((scope) => {
+      leaveBreadcrumbs(scope);
+      try {
+        Sentry.captureException(make());
+      } catch {
+        // The SDK itself may fail to read it. What matters is what it sent.
+      }
+      Sentry.captureException(new Error('marker'));
+    });
+    const text = await everythingSent('event');
+    expect(text).toContain('marker');
+    expectNoSecrets(text);
+  });
+
+  it('sends a fixed event if the filter itself fails', async () => {
+    Sentry.withIsolationScope((scope) => {
+      leaveBreadcrumbs(scope);
+      scope.addEventProcessor((event) =>
+        Object.defineProperty(event, 'tags', {
+          enumerable: true,
+          get() {
+            throw new Error(SECRETS.message);
+          },
+        }),
+      );
+      Sentry.captureException(new Error('x'));
+    });
+    expectNoSecrets(await everythingSent('event'));
+  });
+
+  it('cleans breadcrumbs as they are left, and withholds what it cannot read', () => {
+    const { beforeBreadcrumb, beforeSend, beforeSendTransaction } =
+      Sentry.getClient()!.getOptions();
+    const address = `/auth/reset?token=${SECRETS.query}`;
+    const clean = beforeBreadcrumb!({ message: address, data: { 'http.query': address } });
+    expect(clean).toEqual({ message: '/auth/reset', data: {} });
+    const unreadable = Object.defineProperty({}, 'message', {
+      enumerable: true,
+      get() {
+        throw new Error('no');
+      },
+    });
+    expect(beforeBreadcrumb!(unreadable)).toBeNull();
+    expect(beforeSendTransaction!(unreadable as never, {})).toBeNull();
+    expect(beforeSend!(unreadable as never, {})).toEqual({
+      type: undefined,
+      event_id: undefined,
+      level: 'error',
+      message: expect.stringContaining('could not be made safe'),
+    });
+  });
+
+  it.each(HOSTILE)('still handles %s from a route', async (_name, make) => {
+    const { handleError } = await import('~/entry.server');
+    const request = new Request('https://example.com/x');
+    expect(() => handleError(make(), { request } as never)).not.toThrow();
+    await vi.waitFor(() => expect(logged.mock.calls).toHaveLength(1));
+    expectNoSecrets(inspect(logged.mock.calls, { depth: 10 }));
+    expectNoSecrets(await everythingSent('event'));
+  });
+});
+
+describe('an error nobody caught', () => {
+  /** Runs `tests/lib/sentry-crash.ts`, which prints what it would send. */
+  const run = (kind: string) =>
+    spawnSync(process.execPath, ['--import', 'tsx', 'tests/lib/sentry-crash.ts', kind], {
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+
+  it.each(['exception', 'two', 'unreadable'])(
+    'stops the process after reporting: %s',
+    (kind) => {
+      const { status, stdout, stderr } = run(kind);
+      expect(status, stderr).toBe(1);
+      expectNoSecrets(stdout + stderr);
+      expect(stdout).toContain('"level":"fatal"');
+      expect(stderr).toContain(kind === 'unreadable' ? '[unreadable error]' : '23505');
+    },
+    90_000,
+  );
+
+  it('is logged and reported, and the process goes on, for a rejection', () => {
+    const { status, stdout, stderr } = run('rejection');
+    expect(status, stderr).toBe(0);
+    expectNoSecrets(stdout + stderr);
+    expect(stdout).toContain('Postgres error 23505');
+    expect(stderr).toContain('23505');
+  }, 90_000);
+});
 
 describe('what reaches Sentry', () => {
   it.each(['/auth/reset', '/auth/reset.data'])(

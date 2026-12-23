@@ -35,8 +35,7 @@ main().then(
   () => process.exit(0), // without waiting for idle connections to close
   (err: unknown) => {
     // A database error would print the email and password hash.
-    const safe = safeError(err);
-    console.error(safe instanceof Error ? safe.message : safe);
+    console.error(safeError(err).message);
     process.exit(1);
   },
 );

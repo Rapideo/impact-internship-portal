@@ -75,10 +75,91 @@ describe('safeError', () => {
     expect(printed(safeError(err))).not.toContain(SAVED);
   });
 
-  it('returns anything else as it is', () => {
+  it('returns any other error as it is', () => {
     const plain = new TypeError('x is not a function', { cause: new Error('why') });
-    for (const value of [plain, 'text', undefined, null, { status: 404 }]) {
-      expect(safeError(value)).toBe(value);
-    }
+    expect(safeError(plain)).toBe(plain);
+    const detailed = Object.assign(new Error('no reply'), { code: 'ECONNRESET', socket: {} });
+    expect(safeError(detailed)).toBe(detailed);
+  });
+
+  it.each([
+    [
+      'a wrapper quoting the Postgres message, with the query error as its cause',
+      () => {
+        const cause = queryError(postgresError());
+        return new Error(`Could not save: ${(cause.cause as Error).message}`, { cause });
+      },
+    ],
+    [
+      'an AggregateError quoting a member',
+      () => new AggregateError([postgresError()], `All failed: ${postgresError().message}`),
+    ],
+    [
+      'an error quoting the detail of its cause',
+      () => new Error(postgresError().detail, { cause: postgresError() }),
+    ],
+    [
+      'a database error in another property',
+      () => Object.assign(new Error('x'), { info: { original: queryError(postgresError()) } }),
+    ],
+    [
+      'a database error that is a plain object',
+      () => new Error('x', { cause: { ...postgresError(), message: postgresError().message } }),
+    ],
+    ['a thrown string', () => postgresError().message],
+    ['a thrown object', () => ({ reason: queryError(postgresError()) })],
+  ])('removes the saved values from %s', (_name, make) => {
+    expect(printed(make())).toContain(SAVED);
+    expect(printed(safeError(make()))).not.toContain(SAVED);
+  });
+
+  it.each([
+    ['text', 'string'],
+    [undefined, 'undefined'],
+    [null, 'null'],
+    [{ status: 404 }, 'Object'],
+    [new Response(), 'Response'],
+  ])('gives only the type of something thrown that is not an error', (value, type) => {
+    const safe = safeError(value);
+    expect(safe).toBeInstanceOf(Error);
+    expect((safe as Error).message).toBe(`Thrown value of type ${type}`);
+  });
+
+  const withGetter = (name: string) =>
+    Object.defineProperty(new Error('x'), name, {
+      enumerable: true,
+      get() {
+        throw new Error(SAVED);
+      },
+    });
+  it.each([
+    ['a throwing `cause` getter', () => withGetter('cause')],
+    ['a throwing `message` getter', () => withGetter('message')],
+    ['a throwing `stack` getter', () => withGetter('stack')],
+    ['a throwing `errors` getter', () => withGetter('errors')],
+    ['a throwing getter with another name', () => withGetter('other')],
+    ['an undefined `message`', () => Object.assign(new Error('x'), { message: undefined })],
+    ['an object `message`', () => Object.assign(new Error('x'), { message: { a: SAVED } })],
+    ['an unreadable cause', () => new Error('outer', { cause: withGetter('message') })],
+    ['a null prototype', () => Object.create(null) as unknown],
+    [
+      'traps that throw',
+      () =>
+        new Proxy(new Error('x'), {
+          getPrototypeOf() {
+            throw new Error(SAVED);
+          },
+        }),
+    ],
+  ])('never throws: %s', (_name, make) => {
+    const safe = safeError(make()) as Error;
+    expect(typeof safe.message).toBe('string');
+    expect(printed(safe)).not.toContain(SAVED);
+  });
+
+  it('keeps the rest of a chain when one error in it cannot be read', () => {
+    const safe = safeError(new Error('outer', { cause: withGetter('message') })) as Error;
+    expect(safe.message).toBe('outer');
+    expect((safe.cause as Error).message).toBe('[unreadable error]');
   });
 });

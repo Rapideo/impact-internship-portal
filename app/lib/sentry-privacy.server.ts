@@ -1,5 +1,5 @@
 import * as Sentry from '@sentry/react-router';
-import { safeError, safeMessage } from './safe-error';
+import { safeError, savedValuesIn } from './safe-error';
 
 /**
  * What Sentry may never receive: query strings (one-time links), request bodies (passwords and
@@ -7,6 +7,9 @@ import { safeError, safeMessage } from './safe-error';
  * wherever the SDK has a switch. Everything it sends is filtered as well, because it still puts
  * full addresses in spans and breadcrumbs.
  */
+
+type InitOptions = Parameters<typeof Sentry.init>[0];
+type Integration = Omit<ReturnType<typeof Sentry.httpIntegration>, 'name'> & { name: string };
 
 /** `path?query` or `path#fragment`, inside any text. */
 const ADDRESS_TAIL = /(\/[^\s"'<>?#]*)[?#][^\s"'<>]*/g;
@@ -36,22 +39,86 @@ function filterEvent<E extends Sentry.Event>(event: E): E {
   };
 }
 
-/** Every error in a `cause` chain, with the ones an AggregateError holds. */
-function flatten(err: unknown, depth = 0): Error[] {
-  if (!(err instanceof Error) || depth > 5) return [];
-  const errors = 'errors' in err && Array.isArray(err.errors) ? err.errors : [];
-  return [err, ...[err.cause, ...errors].flatMap((e) => flatten(e, depth + 1))];
-}
-
-/** For an error that reached Sentry without `safeError`, such as an unhandled rejection. */
+/** For an error that reached Sentry without `safeError`. */
 function hideSavedValues(event: Sentry.ErrorEvent, original: unknown): void {
-  if (safeError(original) === original) return;
-  const errors = flatten(original);
+  const clean = savedValuesIn(original);
+  if (!clean) return;
   for (const exception of event.exception?.values ?? []) {
-    const match = errors.find((err) => err.message === exception.value);
-    exception.value = match ? safeMessage(match) : '[removed]';
+    exception.value = clean(exception.value);
   }
 }
+
+/** Runs a filter. If it fails, what it was given is never sent, nor is the reason. */
+const orElse =
+  <A extends unknown[], R>(filterIt: (...args: A) => R, fallback: (...args: A) => R) =>
+  (...args: A): R => {
+    try {
+      return filterIt(...args);
+    } catch {
+      return fallback(...args);
+    }
+  };
+
+const UNREPORTED = 'An error could not be made safe to report. See the server log.';
+
+/**
+ * If anything in the SDK's own handling of an event fails, it reports that failure without
+ * calling `beforeSend`, with whatever the request had gathered. This reduces such a report to
+ * fixed text. `beforeSendEvent` is the last step before every event is sent.
+ */
+const internalReports: Integration = {
+  name: 'PrivateInternalReports',
+  setup(client) {
+    client.on('beforeSendEvent', (event, hint) => {
+      if (!(hint?.data as { __sentry__?: boolean } | undefined)?.__sentry__) return;
+      for (const key of Object.keys(event) as (keyof Sentry.Event)[]) {
+        if (!['event_id', 'timestamp', 'platform', 'environment'].includes(key)) delete event[key];
+      }
+      event.level = 'error';
+      event.message = UNREPORTED;
+    });
+  },
+};
+
+/**
+ * In place of the SDK's two integrations for errors nobody caught, which print them in full and
+ * fail on one they cannot read. As there, an uncaught exception ends the process once it is
+ * reported, unless something else is listening for it, and an unhandled rejection does not.
+ */
+const uncaughtErrors: Integration = {
+  name: 'SafeUncaughtErrors',
+  setup() {
+    const report = (err: unknown, type: string, level: 'fatal' | 'error') => {
+      Sentry.captureException(safeError(err), {
+        captureContext: { level },
+        mechanism: { handled: false, type },
+      });
+    };
+
+    let stopping = false;
+    const onException = (err: unknown) => {
+      report(err, 'auto.node.onuncaughtexception', 'fatal');
+      const others = process
+        .listeners('uncaughtException')
+        .filter((l) => l !== onException && l.name !== 'domainUncaughtExceptionClear');
+      if (others.length) return;
+      console.error(safeError(err));
+      if (stopping) return;
+      stopping = true;
+      const stop = () => process.exit(1);
+      void Sentry.close(2000).then(stop, stop);
+    };
+    process.on('uncaughtException', onException);
+
+    process.on('unhandledRejection', (reason) => {
+      if (safeError(reason).name === 'AbortError') return; // the SDK leaves these out too
+      console.error('Unhandled rejection:', safeError(reason));
+      report(reason, 'auto.node.onunhandledrejection', 'error');
+    });
+  },
+};
+
+const REPLACED = ['Console', 'Http', 'OnUncaughtException', 'OnUnhandledRejection'];
 
 export const sentryPrivacy = {
   // Setting any of these turns the rest on, so each one is listed.
@@ -68,18 +135,30 @@ export const sentryPrivacy = {
   },
   integrations: (defaults) => [
     // Console would attach everything logged, and the arguments, to the next error.
-    ...defaults.filter(({ name }) => !['Console', 'Http', 'OnUnhandledRejection'].includes(name)),
+    ...defaults.filter(({ name }) => !REPLACED.includes(name)),
     // `httpBodies` does not stop this one from keeping what people submit.
     Sentry.httpIntegration({
       ignoreIncomingRequestBody: () => true,
       maxIncomingRequestBodySize: 'none',
     }),
-    // By default it also prints the error, in full. It is still reported.
-    Sentry.onUnhandledRejectionIntegration({ mode: 'none' }),
+    internalReports,
+    uncaughtErrors,
   ],
-  beforeSend: (event, hint) => {
-    hideSavedValues(event, hint.originalException);
-    return filterEvent(event);
-  },
-  beforeSendTransaction: (event) => filterEvent(event),
-} satisfies Parameters<typeof Sentry.init>[0];
+  // On the way in too, so that nothing private is waiting in the SDK for the next error.
+  beforeBreadcrumb: orElse(
+    (breadcrumb: Sentry.Breadcrumb) => filter(breadcrumb) as Sentry.Breadcrumb | null,
+    () => null,
+  ),
+  beforeSend: orElse(
+    (event: Sentry.ErrorEvent, hint: Sentry.EventHint): Sentry.ErrorEvent | null => {
+      hideSavedValues(event, hint.originalException);
+      return filterEvent(event);
+    },
+    ({ event_id }) => ({ type: undefined, event_id, level: 'error', message: UNREPORTED }),
+  ),
+  beforeSendTransaction: orElse(
+    (event: Parameters<NonNullable<InitOptions['beforeSendTransaction']>>[0]) =>
+      filterEvent(event) as typeof event | null,
+    () => null,
+  ),
+} satisfies InitOptions;
