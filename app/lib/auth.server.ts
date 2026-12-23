@@ -72,11 +72,20 @@ function copyCookies(from: Headers, to: Headers): void {
   for (const cookie of from.getSetCookie()) to.append('Set-Cookie', cookie);
 }
 
+/** Something about an account was refused. The message is written for the person asking. */
+export class AccountError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'AccountError';
+  }
+}
+
 /**
- * What to throw when Better Auth fails for a reason that is not the visitor's. Leaves out
- * the original error, whose message can quote session tokens and email addresses.
+ * What to throw when Better Auth or an account query fails for a reason that is not the
+ * visitor's. Leaves out the original error, whose message can quote session tokens, one-time
+ * links, password hashes and email addresses.
  */
-function authFailure(step: string, err: unknown): Error {
+export function authFailure(step: string, err: unknown): Error {
   return new Error(`Auth: ${step} failed (${pgError(err)?.code ?? 'no database error code'})`);
 }
 

@@ -10,6 +10,24 @@ import bcrypt from 'bcryptjs';
  */
 const BCRYPT_COST = 12;
 
+export const MIN_PASSWORD_LENGTH = 12;
+/** bcrypt silently ignores everything after this. */
+const MAX_PASSWORD_BYTES = 72;
+
+/** Why a new password cannot be used, worded for the person choosing it, or null. */
+export function passwordProblem(password: string): string | null {
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    return `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
+  }
+  if (Buffer.byteLength(password, 'utf8') > MAX_PASSWORD_BYTES) {
+    return (
+      `Password is too long. Use at most ${MAX_PASSWORD_BYTES} characters, ` +
+      'or fewer if it has accented letters or emoji.'
+    );
+  }
+  return null;
+}
+
 /**
  * Jobs allowed at once: one running, the rest waiting. Measured at 0.5 to 0.85 s a job, so
  * the last of 6 starts within 2.5 to about 4 s. Past that, refuse rather than wait.

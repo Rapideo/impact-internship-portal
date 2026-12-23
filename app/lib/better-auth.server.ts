@@ -1,4 +1,4 @@
-import { betterAuth } from 'better-auth';
+import { betterAuth, type GenericEndpointContext } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { APIError } from 'better-auth/api';
 import { eq } from 'drizzle-orm';
@@ -11,7 +11,7 @@ import {
 } from '../../db/schema';
 import { db } from './db.server';
 import { env } from './env.server';
-import { hashPassword, verifyPassword } from './password.server';
+import { hashPassword, MIN_PASSWORD_LENGTH, verifyPassword } from './password.server';
 
 /**
  * Better Auth's configuration. Its HTTP handler is deliberately not mounted: the app calls
@@ -35,6 +35,24 @@ async function refuseUnusableAccount({ userId }: { userId: string }): Promise<vo
   if (!user.role) throw new APIError('FORBIDDEN', { code: NO_PROFILE });
 }
 
+/** How `resetPassword` names its tokens in `auth.verifications`. Invites are stored alike. */
+export const LINK_PREFIX = 'reset-password:';
+
+/**
+ * Confirm the account whose one-time link is being used up. Runs inside `resetPassword`'s
+ * transaction, so the account is confirmed only if the new password is stored.
+ *
+ * Better Auth also calls this when it clears out expired links, which must confirm nobody.
+ */
+async function confirmLinkOwner(
+  link: { identifier: string; value: string; expiresAt: Date },
+  ctx: GenericEndpointContext | null,
+): Promise<void> {
+  if (!link.identifier.startsWith(LINK_PREFIX) || link.expiresAt <= new Date()) return;
+  if (!ctx) throw new Error('A one-time link was used outside a password reset');
+  await ctx.context.internalAdapter.updateUser(link.value, { emailVerified: true });
+}
+
 function createAuth() {
   return betterAuth({
     baseURL: env.APP_URL,
@@ -42,6 +60,9 @@ function createAuth() {
     secret: env.BETTER_AUTH_SECRET,
     database: drizzleAdapter(db, {
       provider: 'pg',
+      // Off by default. Makes a password reset all or nothing, so a failure midway does not
+      // use up the link.
+      transaction: true,
       schema: {
         user: authUsers,
         session: authSessions,
@@ -56,7 +77,7 @@ function createAuth() {
     emailAndPassword: {
       enabled: true,
       disableSignUp: true,
-      minPasswordLength: 12,
+      minPasswordLength: MIN_PASSWORD_LENGTH,
       // An invited account is unconfirmed until its invite is accepted.
       requireEmailVerification: true,
       revokeSessionsOnPasswordReset: true,
@@ -64,7 +85,10 @@ function createAuth() {
     },
     // Read from the database every time, so a deactivation applies at once.
     session: { expiresIn: 7 * DAY, updateAge: DAY, cookieCache: { enabled: false } },
-    databaseHooks: { session: { create: { before: refuseUnusableAccount } } },
+    databaseHooks: {
+      session: { create: { before: refuseUnusableAccount } },
+      verification: { delete: { before: confirmLinkOwner } },
+    },
     // `verification.storeIdentifier` stays at its default, plain: the one-time links look
     // tokens up by identifier.
     logger: {

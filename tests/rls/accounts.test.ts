@@ -1,0 +1,392 @@
+// Creating, inviting, deactivating and deleting accounts against a real database.
+//
+// Owns every user whose email starts with `account-test-`, and one employer with its cohort
+// and intern. Never sends email: `sendEmail` is replaced and the Resend settings are blank.
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
+import { and, eq, inArray, isNull, like, not } from 'drizzle-orm';
+import {
+  assessmentSubmissions,
+  authAccounts,
+  authSessions,
+  authUsers,
+  authVerifications,
+  cohorts,
+  employers,
+  interns,
+  loginAttempts,
+  profiles,
+} from '../../db/schema';
+import { db } from '~/lib/db.server';
+
+const { sendEmail } = vi.hoisted(() => ({ sendEmail: vi.fn() }));
+vi.mock('~/lib/email.server', async (original) => ({
+  ...(await original<typeof import('~/lib/email.server')>()),
+  sendEmail,
+}));
+vi.stubEnv('BETTER_AUTH_SECRET', 'made-up-for-tests-0123456789-abcdefghijkl');
+vi.stubEnv('APP_URL', 'http://localhost:5173');
+
+import { checkLink, redeemLink, type Delivery } from '~/lib/account-links.server';
+import { signIn } from '~/lib/auth.server';
+import {
+  employerAccountStatus,
+  inviteEmployerUser,
+  resendEmployerInvite,
+  revokeEmployerAccess,
+} from '~/lib/invites.server';
+import {
+  cancelInvite,
+  changeAccountRole,
+  createAccountWithPassword,
+  createResetLink,
+  deactivateAccount,
+  deleteAccount,
+  getAccount,
+  inviteAccount,
+  listAccounts,
+  reactivateAccount,
+  resendInvite,
+} from '~/lib/users.server';
+
+const PASSWORD = 'Made-Up-Passw0rd';
+const SLOW = 20_000; // for tests that hash several passwords
+const EMPLOYER = 'aeaeaeae-0000-4000-8000-0000000000e1';
+const COHORT = 'aeaeaeae-0000-4000-8000-0000000000c1';
+const INTERN = 'aeaeaeae-0000-4000-8000-0000000000a1';
+const MISSING = 'aeaeaeae-0000-4000-8000-0000000000ff';
+const OURS = like(authUsers.email, 'account-test-%');
+const email = (name: string) => `account-test-${name}@example.com`;
+
+async function removeFixtures() {
+  const users = await db.select({ id: authUsers.id }).from(authUsers).where(OURS);
+  const ids = users.map((u) => u.id);
+  await db.delete(authVerifications).where(inArray(authVerifications.value, ids));
+  await db.delete(assessmentSubmissions).where(eq(assessmentSubmissions.internId, INTERN));
+  await db.delete(authUsers).where(OURS);
+  await db.delete(interns).where(eq(interns.id, INTERN));
+  await db.delete(employers).where(eq(employers.id, EMPLOYER));
+  await db.delete(loginAttempts);
+}
+
+beforeEach(async () => {
+  vi.stubEnv('RESEND_API_KEY', '');
+  vi.stubEnv('RESEND_FROM', '');
+  sendEmail.mockReset().mockResolvedValue(undefined);
+  await removeFixtures();
+  await db.insert(employers).values({ id: EMPLOYER, name: 'Account Test Employer' });
+});
+afterEach(() => vi.restoreAllMocks());
+afterAll(removeFixtures);
+
+const admin = (name: string) => ({ email: email(name), role: 'admin' as const, employerId: null });
+const employer = (name: string) => ({
+  email: email(name),
+  role: 'employer' as const,
+  employerId: EMPLOYER,
+});
+
+/** An active account, without the slow password hash. */
+async function activeAccount(name: string, role: 'admin' | 'employer' = 'admin') {
+  const [user] = await db
+    .insert(authUsers)
+    .values({ email: email(name), emailVerified: true })
+    .returning();
+  await db
+    .insert(profiles)
+    .values({ userId: user!.id, role, employerId: role === 'admin' ? null : EMPLOYER });
+  return user!.id;
+}
+const signInAs = (address: string) =>
+  signIn(new Request('http://localhost:5173/login'), new Headers(), {
+    email: address,
+    password: PASSWORD,
+  });
+const status = async (userId: string) => (await getAccount(userId))?.status;
+const ourUsers = () => db.select().from(authUsers).where(OURS);
+function tokenIn(delivery: Delivery): string {
+  if (delivery.delivered !== 'link') throw new Error('expected a link');
+  return new URL(delivery.url).searchParams.get('token')!;
+}
+
+describe('createAccountWithPassword', () => {
+  it('creates an active account that can sign in', async () => {
+    const { userId } = await createAccountWithPassword({ ...employer('new'), password: PASSWORD });
+    expect(await getAccount(userId)).toEqual({
+      userId,
+      ...employer('new'),
+      employerName: 'Account Test Employer',
+      status: 'active',
+    });
+    expect(await signInAs(email('new'))).toEqual({
+      ok: true,
+      auth: { userId, ...employer('new') },
+    });
+  });
+
+  it('refuses an email already in use, whatever its capitals', async () => {
+    await activeAccount('taken');
+    const again = { ...admin('taken'), email: ` ${email('taken').toUpperCase()} ` };
+    const message = 'An account with that email already exists.';
+    await expect(createAccountWithPassword({ ...again, password: PASSWORD })).rejects.toThrow(
+      message,
+    );
+    await expect(inviteAccount(again)).rejects.toThrow(message);
+    expect(await ourUsers()).toHaveLength(1);
+  });
+
+  it('refuses a password that is too short or over 72 bytes', async () => {
+    for (const [password, message] of [
+      ['eleven-char', 'at least 12 characters'],
+      ['é'.repeat(36) + 'x', 'too long'],
+    ] as const) {
+      await expect(createAccountWithPassword({ ...admin('new'), password })).rejects.toThrow(
+        message,
+      );
+    }
+    expect(await ourUsers()).toEqual([]);
+  });
+
+  it('leaves no user behind when the profile cannot be stored, and names nobody', async () => {
+    const failure = (await createAccountWithPassword({
+      ...employer('orphan'),
+      employerId: MISSING,
+      password: PASSWORD,
+    }).catch((e: unknown) => e)) as Error;
+    expect(failure.message).toBe('Auth: creating the account failed (23503)');
+    expect(failure.stack).not.toContain('orphan');
+    expect(failure.cause).toBeUndefined();
+    expect(await ourUsers()).toEqual([]);
+  });
+});
+
+describe('invites', () => {
+  it('shows as invited, then active once redeemed, and can sign in', async () => {
+    const invite = await inviteAccount(admin('invitee'));
+    expect(invite).toMatchObject({
+      delivered: 'link',
+      url: expect.stringContaining('/auth/accept?'),
+    });
+    expect(await status(invite.userId)).toBe('invited');
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(await redeemLink(tokenIn(invite), PASSWORD)).toEqual({
+      ok: true,
+      email: email('invitee'),
+    });
+    expect(await status(invite.userId)).toBe('active');
+    expect(await signInAs(email('invitee'))).toMatchObject({ ok: true });
+  });
+
+  it('resending keeps the account and replaces the link', async () => {
+    const invite = await inviteAccount(admin('invitee'));
+    const again = await resendInvite({ userId: invite.userId });
+    expect(await checkLink(tokenIn(invite))).toBeNull();
+    expect(await checkLink(tokenIn(again))).toEqual({
+      userId: invite.userId,
+      email: email('invitee'),
+    });
+    expect(await ourUsers()).toHaveLength(1);
+  });
+
+  it('cancelling removes a pending account but not an accepted one', async () => {
+    const { userId } = await inviteAccount(admin('invitee'));
+    await cancelInvite({ userId });
+    expect(await ourUsers()).toEqual([]);
+    const accepted = await activeAccount('accepted');
+    await expect(cancelInvite({ userId: accepted })).rejects.toThrow(/Only pending/);
+    await expect(resendInvite({ userId: accepted })).rejects.toThrow(/already been accepted/);
+    expect(await status(accepted)).toBe('active');
+  });
+
+  it('refuses a missing employer and creates nothing', async () => {
+    await expect(
+      inviteEmployerUser({ employerId: MISSING, email: email('nobody') }),
+    ).rejects.toThrow('Employer not found.');
+    expect(await ourUsers()).toEqual([]);
+  });
+
+  it('employer invites: status, resend and revoke', async () => {
+    const bystander = await activeAccount('bystander');
+    expect(await employerAccountStatus(EMPLOYER)).toBe('none');
+    const invite = await inviteEmployerUser({ employerId: EMPLOYER, email: email('boss') });
+    expect(await employerAccountStatus(EMPLOYER)).toBe('pending');
+    const again = await resendEmployerInvite({ employerId: EMPLOYER });
+    expect(await checkLink(tokenIn(again))).toMatchObject({ userId: invite.userId });
+    await db.update(authUsers).set({ emailVerified: true }).where(eq(authUsers.id, invite.userId));
+    expect(await employerAccountStatus(EMPLOYER)).toBe('active');
+    await expect(resendEmployerInvite({ employerId: EMPLOYER })).rejects.toThrow(/No pending/);
+    await revokeEmployerAccess({ employerId: EMPLOYER });
+    expect(await employerAccountStatus(EMPLOYER)).toBe('none');
+    expect((await ourUsers()).map((u) => u.id)).toEqual([bystander]);
+  });
+});
+
+describe('email', () => {
+  beforeEach(() => {
+    vi.stubEnv('RESEND_API_KEY', 'made-up');
+    vi.stubEnv('RESEND_FROM', 'portal@example.com');
+  });
+
+  it('sends the invite and the reset link when configured', async () => {
+    const { userId, ...delivery } = await inviteAccount(employer('mail'));
+    expect(delivery).toEqual({ delivered: 'email' });
+    expect(sendEmail).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        to: email('mail'),
+        text: expect.stringMatching(/Account Test Employer[^]*\/auth\/accept\?token=/),
+      }),
+    );
+    await db.update(authUsers).set({ emailVerified: true }).where(eq(authUsers.id, userId));
+    expect(await createResetLink({ userId })).toEqual({ delivered: 'email' });
+    expect(sendEmail).toHaveBeenLastCalledWith(
+      expect.objectContaining({ text: expect.stringContaining('/auth/reset?token=') }),
+    );
+  });
+
+  it('returns the link if sending fails, and logs neither it nor the address', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    sendEmail.mockImplementation(async (mail: { to: string; text: string }) => {
+      throw new Error(`could not send ${mail.text} to ${mail.to}`);
+    });
+    const invite = await inviteAccount(admin('mail'));
+    expect(await checkLink(tokenIn(invite))).not.toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+    const logged = JSON.stringify(warn.mock.calls);
+    expect(logged).toContain('invite email not sent');
+    expect(logged).not.toMatch(/account-test|token|http/);
+  });
+});
+
+describe('deactivating', () => {
+  it(
+    'ends sessions, cancels links and blocks signing in until reactivated',
+    async () => {
+      const { userId } = await createAccountWithPassword({
+        ...employer('leaver'),
+        password: PASSWORD,
+      });
+      expect(await signInAs(email('leaver'))).toMatchObject({ ok: true });
+      const reset = await createResetLink({ userId });
+
+      await deactivateAccount({ userId });
+      expect(await status(userId)).toBe('deactivated');
+      expect(await db.select().from(authSessions).where(eq(authSessions.userId, userId))).toEqual(
+        [],
+      );
+      expect(await signInAs(email('leaver'))).toEqual({ ok: false, reason: 'invalid' });
+      await expect(createResetLink({ userId })).rejects.toThrow(/deactivated/);
+
+      await reactivateAccount({ userId });
+      expect(await status(userId)).toBe('active');
+      expect(await checkLink(tokenIn(reset))).toBeNull();
+      expect(await signInAs(email('leaver'))).toMatchObject({ ok: true });
+    },
+    SLOW,
+  );
+
+  it('says so when the account does not exist', async () => {
+    for (const change of [
+      deactivateAccount({ userId: MISSING }),
+      reactivateAccount({ userId: MISSING }),
+      changeAccountRole({ userId: MISSING, role: 'admin', employerId: null }),
+      resendInvite({ userId: MISSING }),
+    ]) {
+      await expect(change).rejects.toThrow('Account not found.');
+    }
+  });
+});
+
+describe('the last active admin', () => {
+  // Any other active admins in this database are set aside for the test.
+  let setAside: string[] = [];
+  beforeEach(async () => {
+    const others = await db
+      .select({ id: authUsers.id })
+      .from(authUsers)
+      .innerJoin(profiles, eq(profiles.userId, authUsers.id))
+      .where(and(eq(profiles.role, 'admin'), isNull(authUsers.deactivatedAt), not(OURS)));
+    setAside = others.map((u) => u.id);
+    await db
+      .update(authUsers)
+      .set({ deactivatedAt: new Date() })
+      .where(inArray(authUsers.id, setAside));
+  });
+  afterEach(() =>
+    db.update(authUsers).set({ deactivatedAt: null }).where(inArray(authUsers.id, setAside)),
+  );
+
+  const demote = (userId: string) =>
+    changeAccountRole({ userId, role: 'employer', employerId: EMPLOYER });
+
+  it('cannot be deactivated or demoted; invited and deactivated admins do not count', async () => {
+    const last = await activeAccount('last');
+    await inviteAccount(admin('invited'));
+    const gone = await activeAccount('gone');
+    await deactivateAccount({ userId: gone });
+
+    await expect(deactivateAccount({ userId: last })).rejects.toThrow(/last active admin/);
+    await expect(demote(last)).rejects.toThrow(/last active admin/);
+    expect(await getAccount(last)).toMatchObject({ role: 'admin', status: 'active' });
+
+    // Everyone else can still be changed.
+    await demote(gone);
+    const boss = await activeAccount('boss', 'employer');
+    await deactivateAccount({ userId: boss });
+    await reactivateAccount({ userId: boss });
+    await changeAccountRole({ userId: boss, role: 'admin', employerId: null });
+    await deactivateAccount({ userId: last });
+    expect(await status(last)).toBe('deactivated');
+  });
+
+  it('survives two requests at once that each remove a different one of the last two', async () => {
+    const pairs = [
+      [
+        (u: string) => deactivateAccount({ userId: u }),
+        (u: string) => deactivateAccount({ userId: u }),
+      ],
+      [demote, (u: string) => deactivateAccount({ userId: u })],
+      [demote, demote],
+    ] as const;
+    for (const [first, second] of pairs) {
+      await db.delete(authUsers).where(OURS);
+      const [a, b] = [await activeAccount('a'), await activeAccount('b')];
+      const results = await Promise.allSettled([first(a), second(b)]);
+      expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+      const left = (await listAccounts()).filter(
+        (u) => u.role === 'admin' && u.status === 'active',
+      );
+      expect(left).toHaveLength(1);
+    }
+  });
+});
+
+describe('deleteAccount', () => {
+  it('refuses an account that is not deactivated', async () => {
+    const userId = await activeAccount('live');
+    await expect(deleteAccount({ userId })).rejects.toThrow(/Deactivate the account/);
+    expect(await status(userId)).toBe('active');
+  });
+
+  it('removes the login and profile but keeps submissions, without a name', async () => {
+    const userId = await activeAccount('author', 'employer');
+    await db.insert(cohorts).values({ id: COHORT, employerId: EMPLOYER, name: 'Account Test' });
+    await db.insert(interns).values({ id: INTERN, cohortId: COHORT, internCode: 'TST-00-0005' });
+    await db.insert(assessmentSubmissions).values({
+      type: 'exit-employer-survey',
+      internId: INTERN,
+      submittedBy: userId,
+      answers: { kept: true },
+    });
+    await deactivateAccount({ userId });
+    await deleteAccount({ userId });
+
+    expect(await ourUsers()).toEqual([]);
+    expect(await db.select().from(profiles).where(eq(profiles.userId, userId))).toEqual([]);
+    expect(await db.select().from(authAccounts).where(eq(authAccounts.userId, userId))).toEqual([]);
+    expect(
+      await db
+        .select()
+        .from(assessmentSubmissions)
+        .where(eq(assessmentSubmissions.internId, INTERN)),
+    ).toMatchObject([{ submittedBy: null, answers: { kept: true } }]);
+  });
+});

@@ -5,7 +5,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { action } from '~/routes/admin.settings.users.$userId';
 import * as guard from '~/lib/admin-guard.server';
-import * as auth from '~/lib/auth.server';
 import * as users from '~/lib/users.server';
 import type { AccountRow } from '~/lib/users.server';
 
@@ -23,12 +22,9 @@ const target = (status: AccountRow['status']): AccountRow => ({
 
 function mockSession() {
   vi.spyOn(guard, 'requireAdmin').mockResolvedValue({
-    auth: { userId: 'u1', email: 'admin@example.com', role: 'admin', employerId: null },
+    auth: { userId: ACTING, email: 'admin@example.com', role: 'admin', employerId: null },
     headers: new Headers(),
   });
-  vi.spyOn(auth, 'createSupabaseServerClient').mockReturnValue({
-    auth: { getClaims: async () => ({ data: { claims: { sub: ACTING } } }) },
-  } as never);
 }
 
 function deleteRequest() {

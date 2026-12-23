@@ -3,7 +3,6 @@ import { useState } from 'react';
 import { data, Form, Link, redirect, useActionData, useLoaderData } from 'react-router';
 import type { Route } from './+types/admin.settings.users.$userId';
 import { requireAdmin } from '~/lib/admin-guard.server';
-import { createSupabaseServerClient } from '~/lib/auth.server';
 import { db } from '~/lib/db.server';
 import { UUID_RE } from '~/lib/validation';
 import { listAllEmployers } from '~/lib/admin-queries.server';
@@ -43,14 +42,10 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 }
 
 export async function action({ request, params }: Route.ActionArgs) {
-  const { headers } = await requireAdmin(request);
+  const { auth, headers } = await requireAdmin(request);
+  const actingUserId = auth.userId;
   const userId = params.userId;
   if (!userId || !UUID_RE.test(userId)) throw new Response('Bad Request', { status: 400, headers });
-
-  const supabase = createSupabaseServerClient(request, headers);
-  const { data: claims } = await supabase.auth.getClaims();
-  const actingUserId = claims?.claims?.sub as string | undefined;
-  if (!actingUserId) throw new Response('Unauthorized', { status: 401, headers });
 
   const form = await request.formData();
   const intent = String(form.get('intent') ?? '');

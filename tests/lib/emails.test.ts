@@ -1,6 +1,5 @@
-// Guards the branded transactional email templates. These are pasted into the
-// Supabase dashboard by hand (docs/deployment.md), so a regression here is not
-// caught by any deploy — only by someone receiving an ugly or broken email.
+// Guards the branded transactional email templates. A regression here is not caught
+// by any deploy — only by someone receiving an ugly or broken email.
 
 import { describe, it, expect } from 'vitest';
 import { emailLayout, escapeHtml, EMAIL_LOGO_URL } from '~/emails/_layout';
@@ -93,9 +92,11 @@ describe('renderPasswordReset', () => {
     expect(mail.html).toContain(GREEN);
   });
 
-  it('warns that the link only works in the requesting browser (PKCE)', () => {
-    expect(mail.html).toContain('same browser');
-    expect(mail.text).toContain('same browser');
+  it('says the link works once for an hour, and no longer mentions the browser', () => {
+    for (const body of [mail.html, mail.text]) {
+      expect(body).toContain('works once and expires in 1 hour');
+      expect(body).not.toMatch(/same browser|different device/i);
+    }
   });
 
   it('shows the raw link under the button for clients that block buttons', () => {
@@ -122,6 +123,26 @@ describe('renderEmployerInvite', () => {
   it('is wrapped in the branded layout', () => {
     expect(mail.html).toContain(EMAIL_LOGO_URL);
     expect(mail.html).toContain(GREEN);
+  });
+
+  it('states the 7-day limit', () => {
+    for (const body of [mail.html, mail.text]) {
+      expect(body).toContain('works once and expires in 7 days');
+      expect(body).not.toContain('24 hours');
+    }
+  });
+
+  it('has neutral wording for an admin, who has no employer', () => {
+    const admin = renderEmployerInvite({
+      employerName: null,
+      acceptUrl: 'https://example.test/a',
+      programName: 'Equus Internship Program',
+    });
+    expect(admin.subject).toBe("You're invited: Equus Internship Program Portal");
+    for (const body of [admin.html, admin.text]) {
+      expect(body).toContain('An account has been created for you in');
+      expect(body).not.toMatch(/employer|your interns|null/i);
+    }
   });
 
   it('escapes an employer name containing markup', () => {

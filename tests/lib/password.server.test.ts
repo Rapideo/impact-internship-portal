@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import {
   hashPassword,
   MAX_PASSWORD_JOBS,
+  passwordProblem,
   PasswordQueueFullError,
   verifyPassword,
 } from '~/lib/password.server';
@@ -49,4 +50,13 @@ it('a failed job neither blocks the queue nor keeps its place', async () => {
   for (const job of failed) await expect(job).rejects.toThrow('broken');
   vi.spyOn(bcrypt, 'hash').mockResolvedValue('hashed' as never);
   expect(await hashPassword('a')).toBe('hashed');
+});
+
+it('allows new passwords from 12 characters to 72 bytes', () => {
+  expect(passwordProblem('x'.repeat(11))).toMatch(/at least 12 characters/);
+  expect(passwordProblem('x'.repeat(12))).toBeNull();
+  expect(passwordProblem('x'.repeat(72))).toBeNull();
+  expect(passwordProblem('x'.repeat(73))).toMatch(/too long/);
+  expect(passwordProblem('é'.repeat(36))).toBeNull();
+  expect(passwordProblem('é'.repeat(37))).toMatch(/too long/); // 37 characters, 74 bytes
 });

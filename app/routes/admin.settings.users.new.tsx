@@ -43,8 +43,6 @@ export async function action({ request }: Route.ActionArgs) {
     if (credential === 'invite') {
       await inviteAccount({ email, role, employerId });
     } else {
-      if (password.length < 8)
-        return data({ error: 'Password must be at least 8 characters.' }, { headers });
       await createAccountWithPassword({ email, role, employerId, password });
     }
     throw redirect('/admin/settings/users?created=1', { headers });
@@ -146,8 +144,8 @@ export default function NewUser() {
                 name="password"
                 type="password"
                 autoComplete="off"
-                minLength={8}
-                placeholder="At least 8 characters"
+                minLength={12}
+                placeholder="At least 12 characters"
                 style={{ marginTop: 8 }}
               />
             ) : null}
