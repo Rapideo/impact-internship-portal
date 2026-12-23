@@ -2,6 +2,7 @@ import { Resend } from 'resend';
 import { getProgramInfo } from './admin-queries.server';
 import { db } from './db.server';
 import { env } from './env.server';
+import { safeError } from './safe-error';
 
 let _resend: Resend | null = null;
 
@@ -63,9 +64,8 @@ export async function resolveProgramName(): Promise<string> {
     return name ? name : DEFAULT_PROGRAM_NAME;
   } catch (err) {
     console.warn(
-      `[email] program_info lookup failed; falling back to "${DEFAULT_PROGRAM_NAME}". Error: ${
-        err instanceof Error ? err.message : String(err)
-      }`,
+      `[email] program_info lookup failed; falling back to "${DEFAULT_PROGRAM_NAME}".`,
+      safeError(err),
     );
     return DEFAULT_PROGRAM_NAME;
   }

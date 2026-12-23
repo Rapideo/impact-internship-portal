@@ -33,6 +33,7 @@ export const serverEnv = {
   SENTRY_DSN: '',
   SENTRY_ENVIRONMENT: '',
   SENTRY_FORCE: '',
+  VERCEL_TARGET_ENV: '',
 };
 
 const isTaken = (port: number, host: string) =>

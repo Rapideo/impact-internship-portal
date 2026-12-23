@@ -10,6 +10,7 @@ import { redirect, type ActionFunctionArgs } from 'react-router';
 import { spawn } from 'node:child_process';
 import { assertTarget, SEED_TARGETS } from '../../db/environments';
 import { requireAdmin } from '~/lib/admin-guard.server';
+import { safeError } from '~/lib/safe-error';
 
 function refuseInProd(): never | void {
   // `import.meta.env.DEV`, not `process.env.NODE_ENV`: a server can run a production
@@ -34,7 +35,7 @@ export async function action({ request }: ActionFunctionArgs) {
   try {
     assertTarget(process.env.DATABASE_URL, SEED_TARGETS);
   } catch (err) {
-    console.error('[dev/reseed] refused:', (err as Error).message);
+    console.error('[dev/reseed] refused:', safeError(err));
     throw finish('refused');
   }
 

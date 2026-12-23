@@ -3,6 +3,7 @@ config({ path: '.env.local' });
 config();
 
 import { parseArgs } from 'node:util';
+import { safeError } from '../app/lib/safe-error';
 import { assertTarget, KNOWN_TARGETS } from '../db/environments';
 
 const args = parseArgs({
@@ -33,7 +34,9 @@ async function main() {
 main().then(
   () => process.exit(0), // without waiting for idle connections to close
   (err: unknown) => {
-    console.error(err instanceof Error ? err.message : err);
+    // A database error would print the email and password hash.
+    const safe = safeError(err);
+    console.error(safe instanceof Error ? safe.message : safe);
     process.exit(1);
   },
 );

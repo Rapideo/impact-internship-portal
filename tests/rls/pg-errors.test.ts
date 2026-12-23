@@ -4,6 +4,7 @@
 //
 // Owns its employer, cohort, role and interns, and removes them afterwards.
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
+import { inspect } from 'node:util';
 import postgres from 'postgres';
 import { eq } from 'drizzle-orm';
 import * as schema from '../../db/schema';
@@ -14,6 +15,7 @@ import {
 import { createInternWithCode } from '~/lib/intern-code.server';
 import { db } from '~/lib/db.server';
 import { pgError } from '~/lib/pg-error';
+import { safeError } from '~/lib/safe-error';
 import { action as roleAction } from '../../app/routes/admin.settings.roles.$roleId._index';
 
 // Only the session check is replaced; the action's database work is real.
@@ -82,6 +84,23 @@ describe('real Postgres errors reach the app handlers', () => {
   it('a second one-shot submission throws AssessmentAlreadySubmittedError', async () => {
     await submit();
     await expect(submit()).rejects.toBeInstanceOf(AssessmentAlreadySubmittedError);
+  });
+
+  it.each([
+    ['a duplicate', TAKEN_CODE, COHORT, '23505', 'interns_intern_code_unique'],
+    ['a missing cohort', 'IMP-19-9903', INTERN, '23503', 'interns_cohort_id'],
+    ['a malformed value', 'IMP-19-9903', 'not-a-uuid', '22P02', 'insert into "interns"'],
+  ])('%s is logged without what was being saved', async (_name, internCode, cohortId, ...kept) => {
+    const err: unknown = await db
+      .insert(schema.interns)
+      .values({ cohortId, roleId: ROLE, internCode })
+      .catch((e: unknown) => e);
+    const log = (value: unknown) => inspect(value, { depth: 10, showHidden: true });
+    for (const value of [internCode, cohortId]) {
+      expect(log(err)).toContain(value);
+      expect(log(safeError(err))).not.toContain(value);
+    }
+    for (const text of [...kept, 'pg-errors.test.ts']) expect(log(safeError(err))).toContain(text);
   });
 
   it('two simultaneous one-shot submissions store exactly one row', async () => {

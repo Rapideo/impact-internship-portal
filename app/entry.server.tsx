@@ -7,13 +7,19 @@ import * as Sentry from '@sentry/react-router';
 
 import { PassThrough } from 'node:stream';
 
-import type { AppLoadContext, EntryContext, HandleDataRequestFunction } from 'react-router';
+import type {
+  AppLoadContext,
+  EntryContext,
+  HandleDataRequestFunction,
+  HandleErrorFunction,
+} from 'react-router';
 import { createReadableStreamFromReadable } from '@react-router/node';
 import { ServerRouter } from 'react-router';
 import { isbot } from 'isbot';
 import type { RenderToPipeableStreamOptions } from 'react-dom/server';
 import { renderToPipeableStream } from 'react-dom/server';
 import { protectLinkPage } from './lib/link-page.server';
+import { safeError } from './lib/safe-error';
 
 export const streamTimeout = 5_000;
 
@@ -33,8 +39,10 @@ function keepPrivate(request: Request, headers: Headers): void {
 // hook. Without this, Sentry.init() alone does NOT capture route-level errors
 // (the 500s that matter). When SENTRY_DSN is unset, Sentry.init() never ran so
 // captureException is inert — safe in dev/CI/preview. `logErrors` preserves the
-// console output that Netlify function logs rely on.
-export const handleError = Sentry.createSentryHandleError({ logErrors: true });
+// console output that the host's function logs rely on.
+const reportError = Sentry.createSentryHandleError({ logErrors: true });
+export const handleError: HandleErrorFunction = (error, args) =>
+  reportError(safeError(error), args);
 
 /** The requests the browser makes for data once the app is running. */
 export const handleDataRequest: HandleDataRequestFunction = (response, { request }) => {
@@ -112,7 +120,7 @@ export default function handleRequest(
           // errors encountered during initial shell rendering since they'll
           // reject and get logged in handleDocumentRequest.
           if (shellRendered) {
-            console.error(error);
+            console.error(safeError(error));
           }
         },
       },

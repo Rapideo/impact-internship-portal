@@ -7,6 +7,7 @@ import { PublicNav } from '~/components/nav/PublicNav';
 import { PublicFooter } from '~/components/nav/PublicFooter';
 import { signIn, signOutOfBrowser, type SignInResult } from '~/lib/auth.server';
 import { leaveLinkPage, loadLinkPage, submitLinkPage } from '~/lib/link-page.server';
+import { safeError } from '~/lib/safe-error';
 
 const NAV_LINKS = [
   { to: '/', label: 'Back to home' },
@@ -36,7 +37,7 @@ export async function action({ request }: Route.ActionArgs) {
   try {
     result = await signIn(request, signedIn, credentials);
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
   }
   if (!result?.ok) throw leaveLinkPage('/login?accept=ok', signedOut);
   throw leaveLinkPage(result.auth.role === 'admin' ? '/admin' : '/employer', signedIn);

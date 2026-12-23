@@ -3,6 +3,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import * as schema from '../../db/schema';
 import { env } from './env.server';
+import { safeError } from './safe-error';
 
 /**
  * Service-role Drizzle client. Bypasses RLS by connecting as a Postgres
@@ -30,7 +31,7 @@ const pool = new pg.Pool({
 });
 
 // See `db.server.ts` for why the pool needs both of these.
-pool.on('error', (err) => console.error('[db.service] idle connection error', err));
+pool.on('error', (err) => console.error('[db.service] idle connection error', safeError(err)));
 attachDatabasePool(pool);
 
 export const dbService = drizzle(pool, { schema });

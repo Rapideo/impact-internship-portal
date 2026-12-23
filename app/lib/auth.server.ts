@@ -8,6 +8,7 @@ import { db } from './db.server';
 import { releaseLoginAttempt, reserveLoginAttempt } from './login-throttle.server';
 import { PasswordQueueFullError } from './password.server';
 import { pgError } from './pg-error';
+import { safeError } from './safe-error';
 
 export { hashPassword, PasswordQueueFullError } from './password.server';
 
@@ -177,7 +178,7 @@ export async function signOutOfBrowser(request: Request, headers: Headers): Prom
   try {
     await signOut(request, headers);
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     await clearSessionCookie(request, headers).catch((e: unknown) =>
       console.error(authFailure('clearing the session cookie', e)),
     );
