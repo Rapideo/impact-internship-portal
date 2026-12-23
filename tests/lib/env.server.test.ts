@@ -23,7 +23,7 @@ describe('env.server lazy evaluation', () => {
 
   it('does not throw on module import when required vars are missing', async () => {
     delete process.env.DATABASE_POOL_URL;
-    delete process.env.SUPABASE_URL;
+    delete process.env.BETTER_AUTH_SECRET;
     const mod = await import('~/lib/env.server');
     expect(mod.env).toBeDefined();
   });

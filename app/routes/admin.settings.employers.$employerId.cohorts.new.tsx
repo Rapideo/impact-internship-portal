@@ -36,7 +36,7 @@ export const meta: Route.MetaFunction = () => [{ title: 'New Cohort — Equus Ad
 export async function loader({ request, params }: Route.LoaderArgs) {
   const { headers } = await requireAdmin(request);
   const employer = await getEmployerOrNull(db, params.employerId!);
-  if (!employer) throw new Response('Not Found', { status: 404 });
+  if (!employer) throw new Response('Not Found', { status: 404, headers });
   const [roles, phases] = await Promise.all([
     listRolesForEmployerWithCohortCount(db, employer.id),
     listPhases(db),
@@ -47,7 +47,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 export async function action({ request, params }: Route.ActionArgs) {
   const { headers } = await requireAdmin(request);
   const employer = await getEmployerOrNull(db, params.employerId!);
-  if (!employer) throw new Response('Not Found', { status: 404 });
+  if (!employer) throw new Response('Not Found', { status: 404, headers });
   const fd = await request.formData();
   const { values, errors } = parseFormFields(fd, {
     name: requireString('Name'),

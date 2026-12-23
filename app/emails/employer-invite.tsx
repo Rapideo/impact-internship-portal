@@ -1,7 +1,6 @@
 // Branded invite email, for employers and admins. Plain string builder (no JSX) — see
 // `_layout.tsx` for the rationale on inline hex literals. Sent by
-// app/lib/account-links.server.ts; the older wording pasted into the live Supabase
-// projects is kept in supabase/templates/ and is no longer rendered from here.
+// app/lib/account-links.server.ts.
 
 import { emailLayout, escapeHtml } from './_layout';
 

@@ -38,7 +38,7 @@ export const meta: Route.MetaFunction = () => [{ title: 'Edit Cohort — Equus A
 export async function loader({ request, params }: Route.LoaderArgs) {
   const { headers } = await requireAdmin(request);
   const cohort = await getCohortOrNull(db, params.cohortId!);
-  if (!cohort) throw new Response('Not Found', { status: 404 });
+  if (!cohort) throw new Response('Not Found', { status: 404, headers });
   const employer = await getEmployerOrNull(db, cohort.employerId);
   const [roles, phases, cohortPhaseRows] = await Promise.all([
     employer

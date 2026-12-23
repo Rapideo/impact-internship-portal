@@ -18,9 +18,8 @@ import {
   listCohortsForEmployer,
   listRolesForEmployerWithCohortCount,
 } from '~/lib/admin-queries.server';
-import { employerAccountStatus } from '~/lib/invites.server';
-import { getSupabaseAdmin } from '~/lib/supabase-admin.server';
-import { employers, profiles } from '../../db/schema';
+import { employerAccountEmail, employerAccountStatus } from '~/lib/invites.server';
+import { employers } from '../../db/schema';
 import { PageHead } from '~/components/PageHead';
 import { MetaStrip } from '~/components/MetaStrip';
 import { SettingsShell } from '~/components/SettingsShell';
@@ -39,29 +38,13 @@ export const meta: Route.MetaFunction = ({ data: loaderData }) => [
 export async function loader({ request, params }: Route.LoaderArgs) {
   const { headers } = await requireAdmin(request);
   const employer = await getEmployerOrNull(db, params.employerId);
-  if (!employer) throw new Response('Not Found', { status: 404 });
-  const [cohorts, roles, accountStatus] = await Promise.all([
+  if (!employer) throw new Response('Not Found', { status: 404, headers });
+  const [cohorts, roles, accountStatus, accountEmail] = await Promise.all([
     listCohortsForEmployer(db, employer.id),
     listRolesForEmployerWithCohortCount(db, employer.id),
     employerAccountStatus(employer.id),
+    employerAccountEmail(employer.id),
   ]);
-
-  // Resolve the auth.users email for the linked employer account when
-  // one exists. TODO(sp5-future): `listUsers()` fetches every user in
-  // the project; once we have >1k employers this should switch to a
-  // paginated lookup or a denormalised email column on profiles.
-  let accountEmail: string | null = null;
-  if (accountStatus !== 'none') {
-    const profileRows = await db
-      .select({ userId: profiles.userId })
-      .from(profiles)
-      .where(eq(profiles.employerId, employer.id))
-      .limit(1);
-    if (profileRows.length > 0) {
-      const { data: userList } = await getSupabaseAdmin().auth.admin.listUsers();
-      accountEmail = userList.users.find((u) => u.id === profileRows[0]!.userId)?.email ?? null;
-    }
-  }
 
   return data({ employer, cohorts, roles, accountStatus, accountEmail }, { headers });
 }

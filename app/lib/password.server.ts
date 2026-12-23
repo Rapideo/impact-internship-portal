@@ -63,7 +63,7 @@ export const hashPassword = (plain: string): Promise<string> =>
 
 /**
  * For an unknown email, Better Auth hashes the password at BCRYPT_COST so the reply takes as
- * long as a real check. Passwords carried over from Supabase cost less (10) to check, which
+ * long as a real check. Passwords carried over from the previous login system cost less (10) to check, which
  * would give those accounts away, so make up the difference: 2^10 + 2^10 + 2^11 = 2^12.
  *
  * Rejects as `hashPassword` does.

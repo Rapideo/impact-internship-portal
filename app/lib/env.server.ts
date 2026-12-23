@@ -15,9 +15,6 @@
 type EnvDescriptor = { name: string; required: boolean };
 
 const DESCRIPTORS = {
-  SUPABASE_URL: { name: 'SUPABASE_URL', required: true },
-  SUPABASE_ANON_KEY: { name: 'SUPABASE_ANON_KEY', required: true },
-  SUPABASE_SERVICE_ROLE_KEY: { name: 'SUPABASE_SERVICE_ROLE_KEY', required: true },
   DATABASE_URL: { name: 'DATABASE_URL', required: true },
   DATABASE_POOL_URL: { name: 'DATABASE_POOL_URL', required: true },
   // Optional. When set, `db.service.server.ts` connects via this URL instead of
@@ -25,8 +22,8 @@ const DESCRIPTORS = {
   // downgrade to a real `anon` Postgres role for genuine RLS enforcement while
   // the service client keeps a BYPASSRLS connection for the anonymous-intern
   // submission path. Today (dev) both vars point at the same BYPASSRLS URL,
-  // so flipping the switch later requires only re-provisioning roles in
-  // Supabase and updating this env var — no code change.
+  // so flipping the switch later requires only a restricted database login
+  // and updating this env var — no code change.
   DATABASE_SERVICE_URL: { name: 'DATABASE_SERVICE_URL', required: false },
   // Signs Better Auth's session cookies. Changing it signs everyone out.
   BETTER_AUTH_SECRET: { name: 'BETTER_AUTH_SECRET', required: true },

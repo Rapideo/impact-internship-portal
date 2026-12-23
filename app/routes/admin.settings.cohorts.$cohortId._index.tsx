@@ -39,7 +39,7 @@ export const meta: Route.MetaFunction = ({ data: loaderData }) => [
 export async function loader({ request, params }: Route.LoaderArgs) {
   const { headers } = await requireAdmin(request);
   const cohort = await getCohortOrNull(db, params.cohortId!);
-  if (!cohort) throw new Response('Not Found', { status: 404 });
+  if (!cohort) throw new Response('Not Found', { status: 404, headers });
   const [employer, role, phases, interns] = await Promise.all([
     getEmployerOrNull(db, cohort.employerId),
     cohort.roleId ? getRoleOrNull(db, cohort.roleId) : Promise.resolve(null),

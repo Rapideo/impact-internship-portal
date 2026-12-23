@@ -53,3 +53,15 @@ export async function employerAccountStatus(employerId: string): Promise<Employe
   if (accounts.length === 0) return 'none';
   return accounts.some((a) => a.emailVerified) ? 'active' : 'pending';
 }
+
+/** The account to show for an employer: one in use if there is one, else the latest invite. */
+export async function employerAccountEmail(employerId: string): Promise<string | null> {
+  const [account] = await db
+    .select({ email: authUsers.email })
+    .from(profiles)
+    .innerJoin(authUsers, eq(authUsers.id, profiles.userId))
+    .where(eq(profiles.employerId, employerId))
+    .orderBy(desc(authUsers.emailVerified), desc(authUsers.createdAt))
+    .limit(1);
+  return account?.email ?? null;
+}

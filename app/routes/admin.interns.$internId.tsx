@@ -54,7 +54,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const { headers } = await requireAdmin(request);
   const internId = params.internId!;
   const intern = await getInternOrNull(db, internId);
-  if (!intern) throw new Response('Not Found', { status: 404 });
+  if (!intern) throw new Response('Not Found', { status: 404, headers });
   const [cohort, entry, entryParticipationFactorIds, outcomes, allParticipationFactors] =
     await Promise.all([
       getCohortOrNull(db, intern.cohortId),

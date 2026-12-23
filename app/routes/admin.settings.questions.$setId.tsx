@@ -30,7 +30,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const { headers } = await requireAdmin(request);
   const setId = params.setId!;
   const set = await loadQuestionSet(setId);
-  if (!set) throw new Response('Question set not found', { status: 404 });
+  if (!set) throw new Response('Question set not found', { status: 404, headers });
   return data({ set }, { headers });
 }
 

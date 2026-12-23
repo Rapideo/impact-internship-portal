@@ -1,19 +1,13 @@
-import { Outlet, useLoaderData, useLocation } from 'react-router';
+import { data, Outlet, useLoaderData, useLocation } from 'react-router';
 import type { Route } from './+types/admin';
 import { requireAdmin } from '~/lib/admin-guard.server';
-import { createSupabaseServerClient } from '~/lib/auth.server';
 import { AdminNav } from '~/components/AdminNav';
 import { AdminFooter } from '~/components/AdminFooter';
 import { ToastProvider } from '~/components/ToastProvider';
 
 export async function loader({ request }: Route.LoaderArgs) {
   const { auth, headers } = await requireAdmin(request);
-  const supabase = createSupabaseServerClient(request, headers);
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const email = user?.email ?? 'admin@equus';
-  return Response.json({ auth, email }, { headers });
+  return data({ email: auth.email }, { headers });
 }
 
 function activeTab(pathname: string): 'home' | 'interns' | 'assessments' | 'reports' | 'settings' {

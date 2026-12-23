@@ -12,7 +12,6 @@ import { useEffect } from 'react';
 import { data, Link, redirect, useActionData, useLoaderData, useSearchParams } from 'react-router';
 import type { Route } from './+types/admin.assessments.exit-employer-survey';
 import { requireAdmin } from '~/lib/admin-guard.server';
-import { createSupabaseServerClient } from '~/lib/auth.server';
 import { db } from '~/lib/db.server';
 import {
   getCohortOrNull,
@@ -71,7 +70,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 }
 
 export async function action({ request }: Route.ActionArgs) {
-  const { headers } = await requireAdmin(request);
+  const { auth, headers } = await requireAdmin(request);
   const url = new URL(request.url);
   const internId = url.searchParams.get('internId');
   if (!internId || !UUID_RE.test(internId)) {
@@ -100,18 +99,11 @@ export async function action({ request }: Route.ActionArgs) {
     return data({ errors: v.errors }, { status: 400, headers });
   }
 
-  // Resolve the admin user's id so submittedBy is auditable.
-  const supabase = createSupabaseServerClient(request, headers);
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const submittedBy = user?.id ?? null;
-
   await insertOrUpdateSubmissionAsAdmin({
     internId,
     type: 'exit-employer-survey',
     answers,
-    submittedBy,
+    submittedBy: auth.userId,
   });
 
   // Back to the assessments hub (SP7 Phase F UX fix) so the admin can

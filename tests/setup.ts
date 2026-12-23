@@ -8,9 +8,6 @@ config({ path: '.env.test.local' });
 // Modules that build a client at import time still load, and the live-DB suites
 // skip themselves because the URL contains "fake".
 const FALLBACKS = {
-  SUPABASE_URL: 'https://example.supabase.co',
-  SUPABASE_ANON_KEY: 'fake',
-  SUPABASE_SERVICE_ROLE_KEY: 'fake',
   DATABASE_URL: 'postgresql://fake',
   DATABASE_POOL_URL: 'postgresql://fake',
   BETTER_AUTH_SECRET: 'fake',

@@ -36,8 +36,8 @@ export interface EmailLayoutArgs {
  *
  * The card is FLUID up to 600px (width:100% + max-width) so phones do not
  * shrink or side-scroll it. Outlook desktop ignores max-width, hence the
- * conditional 600px wrapper table around it. The footer carries no year: a
- * template pasted into Supabase is frozen, and a dated footer goes stale.
+ * conditional 600px wrapper table around it. The footer carries no year,
+ * so a copy kept anywhere does not go stale.
  */
 export function emailLayout({ previewText, bodyHtml }: EmailLayoutArgs): string {
   return `<!DOCTYPE html>

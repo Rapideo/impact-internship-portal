@@ -1,7 +1,6 @@
 import { data, useLoaderData } from 'react-router';
 import type { Route } from './+types/admin._index';
 import { requireAdmin } from '~/lib/admin-guard.server';
-import { createSupabaseServerClient } from '~/lib/auth.server';
 import { db } from '~/lib/db.server';
 import { getAdminHomeKpis, listRecentActivity } from '~/lib/admin-queries.server';
 import { PageHead } from '~/components/PageHead';
@@ -13,14 +12,12 @@ import { greetingFor, formatActivityTime } from '~/lib/format';
 export const meta: Route.MetaFunction = () => [{ title: 'Admin Home — Equus' }];
 
 /**
- * Derive a display first name from a Supabase user email. Strips the
- * domain, takes the local-part before any `.` or `+` separator, and
- * uppercases. e.g. `admin@example.com` -> `ADMIN`,
- * `kortney.bayer@equus.example` -> `KORTNEY`. Falls back to "ADMIN" if the
- * email is empty or malformed.
+ * Derive a display first name from an email. Strips the domain, takes the
+ * local-part before any `.` or `+` separator, and uppercases.
+ * e.g. `admin@example.com` -> `ADMIN`, `kortney.bayer@equus.example` ->
+ * `KORTNEY`. Falls back to "ADMIN" if nothing is left.
  */
-function deriveFirstName(email: string | null | undefined): string {
-  if (!email) return 'ADMIN';
+function deriveFirstName(email: string): string {
   const local = email.split('@')[0] ?? '';
   const token = local.split(/[.+_-]/)[0] ?? '';
   const cleaned = token.trim();
@@ -28,20 +25,12 @@ function deriveFirstName(email: string | null | undefined): string {
 }
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const { headers } = await requireAdmin(request);
-  const supabase = createSupabaseServerClient(request, headers);
-  const [{ data: userData }, kpis, activity] = await Promise.all([
-    supabase.auth.getUser(),
-    getAdminHomeKpis(db),
-    listRecentActivity(db, 5),
-  ]);
-  const firstName = deriveFirstName(userData?.user?.email);
+  const { auth, headers } = await requireAdmin(request);
+  const [kpis, activity] = await Promise.all([getAdminHomeKpis(db), listRecentActivity(db, 5)]);
+  const firstName = deriveFirstName(auth.email);
   // Evaluated server-side in the program's timezone and passed down, so SSR and
   // hydration can never disagree about the time of day.
   const greeting = greetingFor();
-  // Use data() rather than Response.json() so the loader return is a typed
-  // object useLoaderData<typeof loader>() can infer, while still forwarding
-  // refreshed Supabase cookies via headers.
   return data({ kpis, activity, firstName, greeting }, { headers });
 }
 

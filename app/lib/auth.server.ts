@@ -1,17 +1,9 @@
-import {
-  createServerClient,
-  parseCookieHeader,
-  serializeCookieHeader,
-  type CookieOptions,
-} from '@supabase/ssr';
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { isAPIError } from 'better-auth/api';
 import { and, eq, isNull } from 'drizzle-orm';
 import { authSessions, authUsers, profiles } from '../../db/schema';
 import { getAuth, NO_PROFILE } from './better-auth.server';
 import { clientIp } from './client-ip.server';
 import { db } from './db.server';
-import { env } from './env.server';
 import { releaseLoginAttempt, reserveLoginAttempt } from './login-throttle.server';
 import { PasswordQueueFullError } from './password.server';
 import { pgError } from './pg-error';
@@ -26,26 +18,6 @@ export interface AuthContext {
   email: string;
   role: AppRole;
   employerId: string | null;
-}
-
-/**
- * Create a Supabase server client bound to the current request's cookies. Being removed:
- * for auth state use `getAuthContext`.
- */
-export function createSupabaseServerClient(request: Request, headers: Headers): SupabaseClient {
-  const cookies = parseCookieHeader(request.headers.get('Cookie') ?? '');
-  return createServerClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, {
-    cookies: {
-      getAll() {
-        return cookies;
-      },
-      setAll(toSet: { name: string; value: string; options: CookieOptions }[]) {
-        for (const { name, value, options } of toSet) {
-          headers.append('Set-Cookie', serializeCookieHeader(name, value, options));
-        }
-      },
-    },
-  });
 }
 
 export const normaliseEmail = (raw: string): string => raw.trim().toLowerCase();
