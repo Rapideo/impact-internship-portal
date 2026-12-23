@@ -1,156 +1,97 @@
-# Deployment & CI/CD Overview
+# Deployment and CI/CD overview
 
-A plain-language explainer of how code gets from a developer's laptop to the
-live IMPACT Internship Assessment Portal. Written for readers who are new to
-modern managed-infrastructure pipelines. Complements `docs/deployment.md`
-(which covers the legacy prototype site and Supabase email-template setup).
+How code gets from a developer's laptop to the live portal, for readers who are new to this kind of setup. The commands are in
+`docs/deployment.md`.
 
-> **TL;DR:** Open a PR → robots test it and build a preview → merge to `main` →
-> it auto-deploys live to production. The pipeline automates **code**; it does
-> **not** touch the **database** — schema migrations, RLS policies, and seeds
-> are applied manually, per environment.
+> **Short version:** open a PR, robots test it, Matt checks it on staging, merge to `main`, and it goes live by itself. The
+> pipeline ships **code**. It never touches the **database**: a person applies table changes, access rules and starting data.
 
-## The cast of characters
+> **Until cutover:** this page describes the new setup on Vercel and Neon, which does not exist yet (2026-12-23). The live site
+> still runs on Netlify and Supabase. Its version of this page is on `main`: `git show main:docs/cicd-overview.md`.
 
-Four managed services work together. None of them is "the server" in the
-old sense:
+## Who does what
 
-| System | Role | Think of it as… |
+| System | Role | Think of it as |
 | --- | --- | --- |
-| **GitHub** (`Rapideo/impact-internship-portal`) | Source of truth for code | The filing cabinet + the trigger for everything |
-| **GitHub Actions** | **CI** — runs tests automatically | The quality inspector |
-| **Netlify** (`impact-portal-app`) | **CD** — builds & hosts the live app | The publisher + the web host |
-| **Supabase** (impact-dev / impact-prod) | Database + auth + login | The backend (data + user accounts) |
+| **GitHub** (`Rapideo/impact-internship-portal`) | Holds the code, starts everything | The filing cabinet |
+| **GitHub Actions** | **CI**: tests every change | The quality inspector |
+| **Vercel** (project `impact-portal`) | **CD**: builds and hosts the app | The publisher |
+| **Neon** | The Postgres database, including the login accounts | The records room |
 
-**CI = Continuous Integration** (automatically test every change).
-**CD = Continuous Deployment** (automatically ship changes that pass).
+**CI = Continuous Integration**: test every change automatically. **CD = Continuous Deployment**: ship what passes. Sign-in is part
+of the app itself, not a separate service.
 
 ## The environments
 
-| Environment | Runtime | Database | Used for |
+| Environment | Where it runs | Database | Used for |
 | --- | --- | --- | --- |
-| **Local** | `npm run dev` on your machine | impact-**dev** | Coding |
-| **Preview** ("remote testing") | Netlify preview URLs | impact-**dev** | Reviewing a PR before merge |
-| **Production** | `impact-portal-app.netlify.app` | impact-**prod** | Real users |
-| **CI** (ephemeral) | Throwaway Docker Postgres on the test runner | its own temp DB | The automated test suite only |
+| **Local** | `npm run dev` on your machine | Postgres on your machine | Coding |
+| **CI** | GitHub Actions | A throwaway Postgres | Automated tests |
+| **Preview** | Vercel, one per branch, needs a Vercel login | **None** | Proving that the build passes |
+| **Staging** | Vercel, address set at Task 13 | Neon branch `staging` | Checking a change before it goes live |
+| **Production** | Vercel, address set at Task 14 | Neon branch `main` | Real users |
 
-**Key fact:** local + preview share the **same impact-dev database**. Only
-production is isolated (impact-prod). So "preview" is not a clean room — it is
-the dev database with a public URL.
+**Previews do not show the app.** They have no database on purpose, so that an unreviewed branch can never reach real data.
+Without one, the app does not start. Use staging to look at a change.
 
-> Aside: an older Netlify site, `impact-internship-portal.netlify.app`, hosts
-> the static **prototype** from a different repo (`Rapideo/impact-prototype`).
-> It is legacy and unrelated to the live app — don't confuse the two.
+## Step by step
 
-## The pipeline, step by step
+1. **Branch.** `git checkout -b feat/my-change`. Never commit to `main`.
+2. **Commit.** Git hooks tidy the changed files and check the message style.
+3. **Open a PR.** CI runs five jobs: sanity checks, lint and typecheck (with a full build), unit tests, database tests, and browser
+   tests. The PR cannot merge until CI passes.
+4. **Put it on staging.** Vercel does not do this by itself:
+   `git push --force origin <branch>:staging`. If the change needs a database change, apply that to staging first.
+5. **Matt checks staging and approves.** Passing tests show that the code is correct, not that the change is right.
+6. **Merge**, with "Squash and merge". Vercel builds `main` and puts it live. There is no further button to press, so **merging is
+   the release**.
+7. **Reset staging**: `git push --force origin main:staging`.
 
-```
-1. Branch        git checkout -b feat/my-change
-                 (never commit straight to main — it is protected)
-        │
-2. Commit        Husky git hooks run automatically on commit:
-                 • format + lint changed code (lint-staged)
-                 • enforce commit message style (Conventional Commits)
-        │
-3. Push + PR     git push, then open a Pull Request to main
-        │
-        ├──►  CI (GitHub Actions) runs 5 jobs:
-        │       • Sanity checks         • Lint & Typecheck
-        │       • Unit tests            • Integration + RLS tests (real Postgres)
-        │       • Playwright (browser end-to-end tests)
-        │     Branch protection BLOCKS merge until these pass.
-        │
-        └──►  Netlify builds a PREVIEW deploy (against impact-dev)
-              → a unique URL to click through and review
-        │
-4. Review        Check the preview + green CI
-        │
-5. Merge         "Squash and merge" the PR into main
-        │
-6. Production    Netlify auto-rebuilds from main (against impact-prod)
-   (AUTOMATIC)   → live at impact-portal-app.netlify.app within ~1 min
-```
+## What is automatic, and what is not
 
-**The "approval" is merging the PR.** There is no separate button to push to
-prod — merging `main` deploys live automatically. (A manual publish gate can be
-added; see "Optional safety valve" below.)
-
-The preview is a **separate build**, not "promoted" to prod: the preview is
-built from the PR branch with the **impact-dev** env; on merge, Netlify does a
-fresh build from `main` with the **impact-prod** env. Same commit, different
-build against a different database.
-
-## What's automatic vs. manual — the part that surprises people
-
-CI/CD automates **code**. It does **not** touch the **database**.
-
-| Action | Automatic? | Who does it |
+| Action | Automatic? | Who |
 | --- | --- | --- |
-| Run tests on a PR | ✅ Automatic | GitHub Actions |
-| Build a preview | ✅ Automatic | Netlify (on PR) |
-| Deploy code to prod | ✅ Automatic | Netlify (on merge to main) |
-| **Apply DB schema changes (migrations)** | ❌ **Manual** | A person, per environment |
-| **Apply RLS security policies** | ❌ **Manual** | A person, per environment |
-| **Seed reference data** | ❌ **Manual** | A person, per environment |
-| Create login accounts | ❌ Manual | A person (`npm run admin:create`) |
-| Set environment variables / secrets | ❌ Manual | A person (Netlify + Supabase dashboards) |
+| Run tests on a PR | Yes | GitHub Actions |
+| Build a preview | Yes | Vercel |
+| Put merged code live | Yes | Vercel |
+| Move `staging` along with `main` after a merge | Yes, unless a branch is parked there | GitHub Actions |
+| Put a branch on staging | **No** | A person |
+| Change database tables (`npm run db:migrate`) | **No** | A person, per environment |
+| Change access rules (`npm run db:apply-policies`) | **No** | A person, per environment |
+| Create the first accounts (`npm run admin:create`) | **No** | A person |
+| Set variables and secrets | **No** | A person, in Vercel |
 
-The Netlify build only runs `npm run build` — it **never runs migrations**.
-When a future PR includes a database schema change, after merging, someone must
-manually run the migration against impact-prod, or the live app will break
-against an out-of-date database. The manual prod commands (run from a machine
-with the prod env loaded) are:
+If a release needs a new column, add it to production before the code that uses it goes live. Otherwise the live app breaks. Remove
+old columns only afterwards.
 
-```bash
-npm run db:migrate          # apply schema changes
-npm run db:apply-policies   # apply RLS policies (idempotent)
-npm run db:seed-prod        # idempotent reference-data seed
-npm run admin:create -- --email=<email> --password=<pw>
-```
+The database scripts check which database they are given and refuse any they do not know. See `db/environments.ts`.
 
-## Where secrets & config live
+## Where settings live
 
-There is no `.env` file on a server. Config lives in three places, **scoped per
-environment**:
+- **On your machine:** `.env.local` for the app, `.env.test.local` for the local database. Git ignores both. Never put a staging or
+  production database address in either.
+- **In Vercel:** variables per environment, with different secrets for staging and production. A change needs a new deploy.
+- **In the portal:** the program name and contact details, under Settings.
 
-- **Local:** `.env.local` on your machine (gitignored) → impact-dev values.
-- **Netlify:** environment variables set **per context** — `production` context
-  (impact-prod values) and `deploy-preview` context (impact-dev values).
-- **Supabase dashboard:** auth config that isn't an app env var — the JWT
-  access-token hook toggle, the Site URL + Redirect URLs, email/SMTP settings.
+## Undoing a bad deploy
 
-Setting a variable does not apply retroactively — a **new deploy** must run for
-the app to pick it up.
+In Vercel, open the last good production deployment and choose **Instant Rollback**. It takes effect at once, without a new build.
+Check in Vercel that later merges go live again: after a rollback they may wait until you promote one.
 
-## Rolling back a bad deploy
+This brings back old code, not old data. To recover data, use a Neon snapshot, with Matt's approval.
 
-Every deploy is saved, so rollback is instant (no rebuild):
+## Rules the pipeline enforces
 
-- Netlify → **Deploys** → find the last good deploy → **"Publish deploy."** It
-  becomes live immediately.
+- **Conventional Commits:** subject at most 72 characters, body lines at most 100.
+- **`main` is protected:** no direct pushes, squash merges only, CI required.
+- **Branch names** (a habit, not enforced): `feat/`, `fix/`, `chore/`, `docs/`, `test/`, `refactor/`.
 
-## Optional safety valve: manual publish gate
+## Words
 
-By default, production **auto-publishes** the moment you merge to `main`. For a
-human checkpoint, Netlify can **lock auto-publishing**: builds still run on
-merge, but they sit as "ready, unpublished" until someone clicks **Publish
-deploy**. This adds a manual gate without affecting previews or CI. Configured
-in Netlify → Site configuration → Build & deploy → Continuous deployment.
-
-## Conventions enforced by the pipeline
-
-- **Branch naming:** `feat/`, `fix/`, `chore/`, `docs/`, `test/`, `refactor/`.
-- **Conventional Commits:** subject ≤ 72 chars; body lines ≤ 100 chars
-  (enforced by commitlint via a Husky `commit-msg` hook).
-- **Branch protection on `main`:** no direct pushes; squash-merge PRs only; the
-  CI workflow is a required check.
-
-## Glossary
-
-- **Deploy / build:** producing the runnable site from source code.
-- **Context (Netlify):** which environment a build targets (`production` vs
-  `deploy-preview`), each with its own env vars.
-- **Migration:** a versioned change to the database schema (tables/columns).
-- **RLS (Row-Level Security):** Postgres rules that scope which rows each user
-  can read/write — the app's core permission layer.
-- **Seed:** inserting baseline reference data into a fresh database.
+- **Build:** turning the source code into the running site. **Deploy:** putting a build online.
+- **Environment:** one copy of the site, with its own settings and database.
+- **Migration:** a numbered change to the database tables.
+- **RLS (Row-Level Security):** database rules about which rows a person may read or change. The portal uses them for what employers
+  save.
+- **Seed:** starting data for an empty database.
+- **Snapshot:** a saved copy of the database to go back to.

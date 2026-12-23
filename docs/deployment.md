@@ -1,175 +1,248 @@
-# Netlify Deployment
+# Deployment runbook
 
-Prototype is hosted on Netlify as a static site (publish directory: `Prototypes/PROTOTYPE/`).
+How the portal is deployed, and how it moves from Netlify and Supabase to Vercel and Neon.
+For the pipeline in plain language, see `docs/cicd-overview.md`.
 
-## URLs
+## Until cutover
 
-- **Production:** https://impact-internship-portal.netlify.app
-- **Admin dashboard:** https://app.netlify.com/projects/impact-internship-portal
-- **Build logs:** https://app.netlify.com/projects/impact-internship-portal/deploys
-- **Function logs:** https://app.netlify.com/projects/impact-internship-portal/logs/functions
-- **Edge function logs:** https://app.netlify.com/projects/impact-internship-portal/logs/edge-functions
+As of 2026-12-23 nothing exists in Vercel or Neon yet.
 
-## Site details
+| | Live today | After cutover |
+|---|---|---|
+| Production | `impact-portal-app.netlify.app`, database `impact-prod` | Vercel, Neon branch `main`; address set at Task 14 |
+| Staging | `staging--impact-portal-app.netlify.app`, database `impact-dev` | Vercel, Neon branch `staging`; address set at Task 13 |
+| Code | `main` | `feat/vercel-neon-migration`, merged at cutover |
 
-- **Site name:** `impact-internship-portal`
-- **Project ID:** `65497097-8b5c-471e-a0c9-dc7ddea0fb2c`
-- **Team / account slug:** `matthew-smith` (display name: Rapideo)
-- **Owner:** Matthew Smith (matthew.smith@rapideo.com)
-- **Initial deploy:** 2026-04-21
-- **Initial deploy ID:** `69e79e54c197fd450e1d0fd4`
+- To run or change the live site, use the docs on `main`: `git show main:docs/deployment.md` and `git show main:CLAUDE.md`.
+- Never deploy the new code to Netlify, and never point it at a Supabase database.
+- Never merge the migration PR except as step 8 of Task 14 below. Merging is the cutover.
 
-## Redeploying
+Delete this section, and the Task 13 and 14 sections, once they are done.
 
-From the repo root, with the Netlify CLI installed and authenticated:
+## Environments
 
-```bash
-# Production
-netlify deploy --prod --dir=Prototypes/PROTOTYPE
+| Environment | Builds from | Database | Who can open it |
+|---|---|---|---|
+| Production | `main` | Neon branch `main` | Everyone |
+| Staging (a Vercel custom environment) | `vercel-staging` until cutover, then `staging` | Neon branch `staging` | Everyone with the address; the portal's own sign-in protects it |
+| Preview | other branches | none | People with a Vercel login on the team |
 
-# Draft preview (gets a throwaway URL, doesn't touch prod)
-netlify deploy --dir=Prototypes/PROTOTYPE
-```
+Vercel team `koehler-partners`, project `impact-portal`, functions in `iad1`. Neon is in us-east-1.
 
-The repo is already linked via `.netlify/state.json` (gitignored), so no re-linking needed on this machine. On a fresh clone, run `netlify link --name impact-internship-portal` first.
+**Previews do not work as a running site.** They get no database credentials, so that no preview can reach real data.
+Without `DATABASE_POOL_URL` the server does not start, so every page fails. A preview proves that the build
+passes, and nothing more. Review on staging.
 
-## Notes
+### Variables
 
-- No build step — the site is plain static HTML/CSS/JS, uploaded as-is.
-- `.netlify/` is in `.gitignore`; don't commit it.
-- This is a prototype with mock data only. No secrets, no backend, no auth (the login page accepts any input).
+Set them per environment in Vercel, with different secrets in each. A change needs a new deploy.
 
-## Supabase email templates
+| Name | Staging and production | Note |
+|---|---|---|
+| `DATABASE_POOL_URL` | required | Neon's **pooled** host (`-pooler` in the name) |
+| `APP_URL` | required | The exact public address, with `https://`. Sign-in and one-time links depend on it |
+| `SESSION_SECRET` | required | Signs the intern identity cookie. `openssl rand -hex 32` |
+| `BETTER_AUTH_SECRET` | required | Signs sign-in sessions. `openssl rand -hex 32`. Changing it signs everyone out |
+| `SENTRY_DSN` | optional | Without it, no error reports |
+| `SENTRY_ENVIRONMENT` | optional | Defaults to Vercel's environment name |
+| `RESEND_API_KEY`, `RESEND_FROM` | leave unset | Both together switch email on. Waits for the provider decision |
+| `DATABASE_SERVICE_URL` | leave unset | For the later split of database logins (#77) |
 
-The production rebuild ships two branded transactional emails. Both are
-authored as plain string-builders in `app/emails/` and pasted into the
-Supabase dashboard for v1 launch (Supabase Auth sends the actual mail; we
-just override its hosted templates so the look matches the rest of the app).
+- `DATABASE_URL` (Neon's direct host) is for scripts. The deployed app does not read it.
+- "Automatically expose system environment variables" must be **on** in the project. Without `VERCEL_TARGET_ENV`, staging does
+  not tell search engines to stay away.
+- Give Preview none of these. The Neon integration can add database variables by itself, so check after connecting it.
 
-> **Do not re-render or paste these while the live site still uses Supabase for sign-in**
-> (warning added 2026-12-22). The wording in `app/emails/` now describes the portal's own
-> links, which work in any browser and last 1 hour (reset) or 7 days (invite). Supabase's links
-> do not behave that way, so the new wording would mislead people. The correct HTML for the live
-> projects is the committed copy in `supabase/templates/`; leave those files as they are.
+## Working on a remote database
 
-Templates to configure:
+A deploy never changes a database. Do it by hand, in Git Bash, from the repo root. Any production write needs Matt's
+approval at the time and a Neon snapshot first.
 
-| Source file                       | Dashboard template (Authentication -> Email Templates) |
-| --------------------------------- | ------------------------------------------------------ |
-| `app/emails/employer-invite.tsx`  | **Invite user**                                        |
-| `app/emails/password-reset.tsx`   | **Reset Password**                                     |
-
-### 1. Render the HTML locally
-
-Use `{{ .ConfirmationURL }}` as the URL argument — Supabase substitutes the
-real link at send time. The rendered HTML is printed to stdout; redirect it
-to a file or copy from the terminal.
-
-**PowerShell (Windows — the path Matt uses):**
-
-```powershell
-# Password reset
-npx tsx -e "import('./app/emails/password-reset').then(m => console.log(m.renderPasswordReset({ resetUrl: '{{ .ConfirmationURL }}', programName: 'Equus Internship Program' }).html))" `
-  | Out-File -FilePath "$env:TEMP\reset-template.html" -Encoding utf8
-
-# Employer invite
-npx tsx -e "import('./app/emails/employer-invite').then(m => console.log(m.renderEmployerInvite({ employerName: '{{ .Data.employer_name }}', acceptUrl: '{{ .ConfirmationURL }}', programName: 'Equus Internship Program' }).html))" `
-  | Out-File -FilePath "$env:TEMP\invite-template.html" -Encoding utf8
-```
-
-Open the resulting files in Notepad / VS Code, then copy-paste into the
-dashboard. (Or just inspect the stdout directly and copy from the terminal.)
-
-**Bash (Linux/macOS):**
+**Type or paste one line at a time.** `read` waits for the URL, and if you paste the whole block it takes the next line instead.
 
 ```bash
-npx tsx -e "import('./app/emails/password-reset').then(m => console.log(m.renderPasswordReset({ resetUrl: '{{ .ConfirmationURL }}', programName: 'Equus Internship Program' }).html))" > /tmp/reset-template.html
-
-npx tsx -e "import('./app/emails/employer-invite').then(m => console.log(m.renderEmployerInvite({ employerName: '{{ .Data.employer_name }}', acceptUrl: '{{ .ConfirmationURL }}', programName: 'Equus Internship Program' }).html))" > /tmp/invite-template.html
+read -rsp 'Neon direct URL: ' DST; echo
+DATABASE_URL="$DST" npm run db:migrate
+DATABASE_URL="$DST" npm run db:apply-policies
+unset DST
 ```
 
-### 2. Paste into Supabase Dashboard
+- Take the URL from Neon and make it end in `?sslmode=verify-full`, with nothing else after the `?`. Remove
+  `channel_binding`: `db:apply-policies` would pass it on as a server setting.
+- The scripts refuse any database that `db/environments.ts` does not list, and never show the URL.
+- Never save a remote URL in a file in this folder.
+- `admin:create` reads `DATABASE_POOL_URL` instead of `DATABASE_URL`. It makes new accounts only. For an existing one, use
+  Settings → Users → Manage → **Create reset link**.
+- `db:seed` wipes the data, and staging is not protected from it. Never run it there without Matt's approval.
+- When a release needs a migration: add things before the deploy, and remove things only after the new code is live.
 
-Supabase Dashboard -> Authentication -> Email Templates:
+## Releasing after cutover
 
-- **Reset Password**
-  - Subject: `Reset your Equus Internship Program password`
-  - Body (HTML): paste from `reset-template.html` above.
-- **Invite user**
-  - Subject: `You're invited: Equus Internship Program Employer Portal`
-  - Body (HTML): paste from `invite-template.html` above.
+1. Get CI green on the PR.
+2. If there is a migration, apply it to staging.
+3. Put the branch on staging: `git push --force origin <branch>:staging`.
+4. Matt checks it there and approves.
+5. Apply any migration that only adds things to production, then merge. Merging deploys to production.
+6. Reset staging: `git push --force origin main:staging`.
 
-The HTML that belongs in both dashboards is committed at
-`supabase/templates/reset-password.html` and `supabase/templates/invite-user.html`
-as a record of what should be live. They are rendered output, not a
-source — edit `app/emails/`, re-render, and overwrite these two files in the same
-change. `supabase/config.toml` does not reference them, so `supabase start`
-ignores them.
+**Bad deploy:** in Vercel, open the last good production deployment and use Instant Rollback. This changes the code only. The
+database keeps its schema and data. Check afterwards that new merges go live again.
 
-Re-render and re-paste any time the template source changes — these
-templates live in Supabase, not in the repo at runtime.
+## Accounts and email
 
-> **The program name is baked in at paste time.** `resolveProgramName()`
-> makes the *Resend* path follow Settings -> Program Info, but a template
-> pasted into Supabase is a frozen string. Rename the program in Settings and
-> you must re-render and re-paste these two templates, or the mail will keep
-> the old name.
+- The portal sends no email until both `RESEND_API_KEY` and `RESEND_FROM` are set. An invite or reset then shows the admin a
+  link to copy and send. Whoever holds that link can set the password, so send it only to its owner.
+- Invite links last 7 days, reset links 1 hour. Each works once.
+- **Never paste the output of `app/emails/` into Supabase.** The portal sends those emails itself, and their wording is about
+  its own links. The live Supabase projects use the HTML in `supabase/templates/`. It is a record; leave it as it is.
+- If `public/logo-reverse.svg` changes, run `npm run email:logo` and deploy. Emails load the logo from the address in
+  `app/emails/_layout.tsx`.
 
-The masthead logo is `public/email-logo.png`, referenced by absolute URL
-because an email has no origin to resolve against. It is a PNG, not the app's
-SVG, because Gmail and Outlook strip inline SVG. Regenerate it with
-`npm run email:logo` if `public/logo-reverse.svg` changes, then re-render and
-re-paste the templates. The logo must be publicly reachable at that URL for
-the image to load, so it ships with the production deploy.
+---
 
-### 3. Redirect URL allow-list
+## Task 13: build Vercel staging
 
-Supabase Dashboard -> Authentication -> URL Configuration -> **Redirect
-URLs**: every URL the app sends users to after auth must be listed here.
+The steps are from `docs/superpowers/plans/2026-12-22-vercel-neon-migration.md`. Nothing here touches the live site.
 
-> **This bit silently: an unlisted `redirectTo` is DISCARDED, not rejected.**
-> Supabase substitutes the **Site URL** instead and sends the mail anyway,
-> with no error anywhere. On 2026-09-22 a staging password-reset mail arrived
-> pointing at `http://localhost:3000` — the untouched Supabase scaffold
-> default, and not even a port this app uses — because neither cloud project
-> had ever had its allow list populated. Recovery *and* invite links were
-> affected on both impact-dev and impact-prod. If a link goes somewhere
-> unexpected, check this screen before you debug the code.
+1. **GATE.** Show Matt the team, project name, Neon plan and cost. Continue only with his approval.
+2. Create the Vercel project `impact-portal` and its Neon database through the Vercel Marketplace, on **Postgres 18** (CI and
+   the local database use 18). Set the project default to 0.25 to 2 CU with scale-to-zero. Create the branch `staging` and
+   reset its password: a new branch has its parent's. Read the settings back.
+3. Put the endpoint ids (`ep-...`, without `-pooler`) in `NEON_ENDPOINTS` in `db/environments.ts` and commit. **Until then every
+   script below refuses to run.** Check twice which id is staging and which is production: this list is what protects
+   production. Add the project to `C:\Projects\vercel-neon-best-practices.md`.
+4. In Vercel, before connecting GitHub: set the Ignored Build Step so that only `vercel-staging` builds, and switch on system
+   environment variables. Then connect the repo and create the custom environment `staging` for the branch `vercel-staging`.
+5. Set the staging variables from the table above. For example:
 
-Wildcards are supported and are far less brittle than listing every
-query-string variant:
+   ```bash
+   printf %s "$(openssl rand -hex 32)" | vercel env add BETTER_AUTH_SECRET staging
+   ```
 
+   Use `printf %s`, never `echo`, which adds a line break. Check that Preview has no database variables.
+6. Create the tables and access rules on Neon `staging`, with the commands in "Working on a remote database".
+7. **Check the access rules** in Neon's SQL editor, on the `staging` branch, with the same login the app uses:
+
+   ```sql
+   SELECT count(*) FROM pg_policies WHERE schemaname = 'public';   -- 32
+   SELECT relname FROM pg_class
+     WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND NOT relrowsecurity;   -- no rows
+   SELECT pg_has_role(current_user, 'authenticated', 'SET');   -- true
+   ```
+
+   Without the policies, employer saves fail and nothing in the logs says why.
+8. Copy the data. See "Copying the data" below. Expected: 22 accounts, 27 employers, 143 interns, 244 submissions, unless
+   testers changed something since 2026-12-22. Explain any difference.
+9. Push the branch: `git push origin feat/vercel-neon-migration:vercel-staging`. Leave the address behind the Vercel login.
+10. **Replace the published password before opening the address to others.** The testing guide and the scripts in this public repo
+    print the password of the shared demo admin, and its accounts come across with their old passwords. Sign in, and use
+    Settings → Users → Manage → Create reset link for the demo admin, the demo employer and any other account that still has
+    it. Give the new passwords to Matt outside the repo. In the testing guide, change the password on the access card to
+    `Shared with your invite`.
+11. Add a deployment-protection exception for the staging address only. Check that an ordinary preview still asks for a
+    Vercel login.
+12. Check on staging:
+    - Sign in first. If every form is refused, the server does not see its public address.
+    - An existing password works. The main journeys of all three roles work.
+    - An employer cannot open or change another employer's records.
+    - Ten wrong Intern IDs are refused after that, also when the request carries a made-up `x-nf-client-connection-ip` or
+      `x-vercel-forwarded-for`.
+    - 20 loads at once of each of `/admin`, `/admin/reports` and `/intern/assessments`, with no error or hang.
+    - The security headers, on ordinary pages and on `/auth/reset`; `X-Robots-Tag: noindex`; functions run in `iad1`.
+    - How long one sign-in takes. `MAX_PASSWORD_JOBS` in `app/lib/password.server.ts` assumes 0.5 to 0.85 seconds.
+    - What Vercel prints for an error nobody caught: no private values.
+    - The database goes to sleep when idle.
+13. **GATE.** Give Matt the address and a short checklist. Wait for his sign-off.
+
+## Task 14: production cutover
+
+1. **GATE.** Agree the production address with Matt and get his go-ahead for the steps below.
+2. Count the rows in `impact-prod` again. If it now holds real interns or submissions, stop and agree a time when nobody uses it.
+3. Stop Netlify's automatic builds for `main` and `staging`. **Check the Netlify app site for build hooks**: they ignore the
+   `ignore` line in `netlify.toml`. If there are any, remove them with Matt's OK. Confirm that the live site still answers.
+   Do not touch the prototype's Netlify site.
+4. Set the Production variables in Vercel, with new secrets. Do not reuse staging's.
+5. Create the tables and access rules on Neon `main` and repeat the access-rule check from Task 13, step 7. Switch on the
+   snapshot schedule and take a snapshot.
+6. Copy the data, dry run first. **Do not run `db:seed-prod` before this.** From here until the switch, nobody should enter
+   anything on the old site: it would not come across.
+7. Change `EMAIL_LOGO_URL` in `app/emails/_layout.tsx` to the new address, on the branch, with CI green.
+8. Clear the Ignored Build Step, set `main` as the production branch, and merge the PR. This is the cutover (step 5 of Task 14 in the plan).
+9. Verify. Matt signs in with his existing password. An unknown Intern ID gets the normal message. Create a test employer, cohort
+   and intern, submit one self-assessment, then remove them with Matt's OK.
+10. Reset staging with `git push --force origin main:staging`, point the Vercel staging environment at `staging`, and delete
+    `vercel-staging`.
+11. **GATE.** When Matt confirms that production is good, redirect the Netlify app site to the new address. This ends the simple
+    rollback below.
+
+Afterwards (Task 15): update the address in the guides, and correct the notes marked "until cutover". Thirty days later, with
+Matt's separate approval for each, delete the Netlify app site and both Supabase projects.
+
+## Copying the data
+
+`db:copy` copies `impact-dev` to staging, or `impact-prod` to production, and refuses any other pair. It only reads the source.
+Without `--apply` it checks everything and writes nothing. With it, the copy is compared with the source before it is kept, and
+undone if anything differs. The output holds only table names, counts and results.
+
+First: `NEON_ENDPOINTS` filled in, tables and access rules created on the target, target empty.
+
+**This block is a list to choose from, not a script. Run one line at a time,** and read the output before the next one.
+
+```bash
+read -rsp 'Supabase URL: ' SRC; echo; read -rsp 'Neon URL: ' DST; echo
+
+# Staging: impact-dev to Neon staging
+SOURCE_DATABASE_URL="$SRC" DATABASE_URL="$DST" npm run db:copy -- --target staging            # writes nothing
+SOURCE_DATABASE_URL="$SRC" DATABASE_URL="$DST" npm run db:copy -- --target staging --apply
+
+# Staging again later. This deletes what staging holds first:
+SOURCE_DATABASE_URL="$SRC" DATABASE_URL="$DST" npm run db:copy -- --target staging --apply --replace
+
+# Production: impact-prod to Neon main. Only with Matt's approval at the time
+SOURCE_DATABASE_URL="$SRC" DATABASE_URL="$DST" npm run db:copy -- --target production         # writes nothing
+SOURCE_DATABASE_URL="$SRC" DATABASE_URL="$DST" npm run db:copy -- --target production --apply
+
+unset SRC DST
 ```
-https://impact-portal-app.netlify.app/**              # production
-https://staging--impact-portal-app.netlify.app/**     # staging (impact-dev)
-https://deploy-preview-*--impact-portal-app.netlify.app/**   # PR previews
-http://localhost:5173/**                              # local dev
-```
 
-Set impact-prod to the production entry; impact-dev needs the other three.
-The explicit per-path form below also works if you prefer it.
+- The Supabase URL is one of these, with nothing after it and special characters in the password percent-encoded:
+  - `postgresql://postgres:<password>@db.<ref>.supabase.co:5432/postgres`
+  - `postgresql://postgres.<ref>:<password>@aws-1-us-east-2.pooler.supabase.com:5432/postgres`
+- **If the certificate cannot be verified** (likely), download the CA certificate from the Supabase dashboard and add
+  `SOURCE_CA_FILE=<path>` in front of the command, next to the URLs. Do not switch the check off.
+- It refuses while any `PG...` variable is set. Unset the ones it names.
+- "The target is not empty" on production has no override, on purpose. Find out what is there.
+- Not copied: sessions, unused links, and attempt counters. Everyone signs in again. Send pending invites again.
+- The output counts the accounts with a password but an unconfirmed email. They need a new link.
+- The script has only run against local databases so far. The first dry run is the first real test.
 
-For local development (`APP_URL=http://localhost:5173`) and for production
-(`APP_URL=<deployed origin>`), add:
+## Rollback of the cutover
 
-```
-http://localhost:5173/auth/callback
-http://localhost:5173/auth/callback?next=/auth/accept
-http://localhost:5173/auth/callback?next=/auth/reset
-<APP_URL>/auth/callback
-<APP_URL>/auth/callback?next=/auth/accept
-<APP_URL>/auth/callback?next=/auth/reset
-```
+Works until Task 14, step 11. Netlify's last deploy and both Supabase projects stay as they were, so the old address keeps working.
 
-The `?next=/auth/accept` variant carries first-time invitees into the
-password-set screen; `?next=/auth/reset` carries forgot-password users into
-the same screen with reset copy. Both flow through `/auth/callback` first
-so the server can exchange the Supabase code for a session cookie before
-redirecting.
+1. Tell people to use the old address.
+2. In Vercel, set the Ignored Build Step again, so that Vercel does not build the old code from `main`.
+3. Revert the merge on `main` with a PR.
+4. Switch Netlify's builds for `main` and `staging` back on.
 
-### 4. Site URL
+Anything entered on the new site is only in Neon. There is no script to copy it back, so decide with Matt first. After step 11,
+remove the redirect as well.
 
-Same screen, **Site URL** field: set to the production `APP_URL`. Supabase
-falls back to this for any redirect that isn't explicitly allow-listed, so
-mis-configuring it sends users to the wrong origin after sign-in.
+---
 
+## The live site until cutover
+
+For reference. Operate it from the docs on `main`.
+
+- Netlify app project `impact-portal-app`, id `6e071577-7adb-4cae-82d6-b2b2b66a47aa`. On `main`, a merge deploys to production.
+- Supabase projects `impact-dev` (`zdrxxcbhiovoaubkcqfj`) and `impact-prod` (`ptnhzdkspzquwcxdoqbt`), both in `us-east-2`.
+- Its database URLs must use the **session** pooler, port 5432. Port 6543 hung production on 2026-09-12.
+- Backups: Supabase keeps daily ones that cannot be downloaded. To recover data, use Database → Backups → Restore to new
+  project, and take the rows from that copy. Check there before calling anything lost.
+- Email comes from Supabase. If a link lands on the wrong site, check Authentication → URL Configuration first: Supabase
+  silently replaces an address that is not on its list.
+
+## The prototype
+
+A separate static site: `https://impact-internship-portal.netlify.app`, Netlify project
+`65497097-8b5c-471e-a0c9-dc7ddea0fb2c`, from the repo `Rapideo/impact-prototype`. It is frozen, and the migration does not touch it.

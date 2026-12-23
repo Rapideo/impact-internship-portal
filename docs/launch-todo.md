@@ -1,10 +1,23 @@
 # Launch To-Do
 
-Open items remaining after the 2026-05-26 production launch. Production is **live
-and functional** (`impact-portal-app.netlify.app` on impact-prod, auto-deploying
-on merge to `main`); none of the below block the admin's own use, but several
-matter before the team / employers are onboarded. See `docs/cicd-overview.md`
-for how the pipeline works and `CLAUDE.md` for current infra state.
+What is still open for the portal. The live site is `impact-portal-app.netlify.app`, on Netlify and Supabase, since 2026-05-26.
+The code on this branch moves it to Vercel and Neon. For how to run things, see `docs/deployment.md` and `CLAUDE.md`. Closed items
+further down describe the system as it was at the time.
+
+## Move to Vercel, Neon and Better Auth
+
+Plan: `docs/superpowers/plans/2026-12-22-vercel-neon-migration.md`. Runbook: `docs/deployment.md`.
+
+- [ ] **Build staging on Vercel** (Task 13). Needs Matt's go-ahead: it creates paid resources.
+- [ ] **Replace the published staging password** (Task 13). The password of the shared demo admin is printed in the Quick Start guide
+      and is the default in the capture scripts, all public. The demo employer uses the same one. Replace it on the new staging before
+      its address opens to anyone without a Vercel login.
+- [ ] **Decide the production address** (Matt, before Task 14). It is needed for `APP_URL`, the logo in emails, and the guides.
+- [ ] **Production cutover** (Task 14). Needs Matt's go-ahead.
+- [ ] **Update and re-render the guides** (Task 15). Their READMEs list what is out of date.
+- [ ] **Clean up 30 days after cutover** (Task 15). Matt approves each deletion separately: the Netlify app site, `impact-dev`,
+      `impact-prod`. Then remove `keepalive.yml`, `netlify.toml`, `supabase/templates/`, the Supabase entries in `.mcp.json`, and the
+      copy script. The prototype's Netlify site stays.
 
 ## Client punchlist 9.11.26 (Koehler Partners / IMPACT program team)
 
@@ -86,51 +99,25 @@ goes in the KP-feedback section above.
 
 ## Before real team / employer use
 
-- [ ] **Custom SMTP for transactional email. BLOCKED on buying a sending domain
-      (2026-09-22).** Supabase's built-in mailer is rate-limited to a handful of
-      sends per hour and the dashboard itself flags it as "not meant to be used
-      for production apps", so employer invites and password resets won't
-      reliably arrive. Wire a provider in Supabase → Authentication → Emails →
-      SMTP.
-      - **Provider is unsettled.** This list previously said "Resend is off the
-        table per stakeholder"; on 2026-09-22 Matt proposed Resend himself.
-        Confirm which decision stands before wiring anything. Resend is the path
-        of least resistance in code — `sendEmail` (`app/lib/email.server.ts`)
-        already wraps the Resend SDK and `RESEND_API_KEY` / `RESEND_FROM` are
-        already declared in `env.server.ts`, just unset in every Netlify context.
-      - **There are TWO paths, and they are not the same job.** Supabase sends
-        the invite/reset mail, so pointing *that* at a provider means putting
-        SMTP credentials in Supabase's SMTP Settings. Our own app sends (the
-        branded builders in `app/emails/`) need `RESEND_API_KEY` set per Netlify
-        context. We likely want both.
-      - Either way it needs a **verified sending domain with DNS records**, which
-        is the actual blocker.
-      - **2026-12-01: whether to buy the domain at all is now open.** Matt is
-        collecting feedback before deciding; nothing to wire until he does.
-- [x] **Branded email templates in Supabase** — done 2026-09-22, **polished and
-      re-pasted 2026-12-01 (#178)**: fluid width for phones, a same-browser warning
-      and raw link on the reset mail, and an undated footer. The rendered copies are
-      committed at `supabase/templates/`. All four pasted
-      and verified after reload: **Reset password** + **Invite user**, on **both**
-      impact-dev and impact-prod. Subjects are "Reset your Equus Internship
-      Program password" and "You're invited: Equus Internship Program Employer
-      Portal". Procedure in `docs/deployment.md`.
-      - **The program name is frozen at paste time.** `resolveProgramName()` makes
-        the *Resend* path follow Settings → Program Info, but a pasted template is
-        a literal string — rename the program and these must be re-rendered and
-        re-pasted.
-      - The masthead logo is `public/email-logo.png`, referenced by absolute URL
-        and generated from `logo-reverse.svg` by `npm run email:logo`. It is a PNG
-        because Gmail and Outlook strip inline SVG.
+- [ ] **Email provider and sending domain.** Matt's decision, open since 2026-12-01: whether to buy a domain, and whether to use
+      Resend. An earlier note ruled Resend out; on 2026-09-22 Matt proposed it himself. Do not set anything up before he decides.
+      - The new portal works without email: the admin gets a link to copy and send, and the forgot-password page says to contact the
+        administrator.
+      - To switch email on: a sending domain with DNS records, then `RESEND_API_KEY` and `RESEND_FROM` in Vercel, and a new deploy.
+        The code uses Resend; another provider needs a change in `app/lib/email.server.ts`. Supabase SMTP is no longer needed.
+      - #182 (`resend` 4 to 6) waits for the same decision.
+- [x] **Branded email templates**: pasted into both Supabase projects 2026-09-22 and again 2026-12-01 (#178), for the live site. The
+      new portal sends its own emails from `app/emails/`, with the program name from Settings. **Do not paste that output into
+      Supabase any more.** `supabase/templates/` records what the live projects use.
 - [ ] **Real program data.** Enter employers / cohorts / roles / interns via the
       admin UI (by design these are not seeded — `db:seed-prod` only loads
       program-wide reference data). prod is empty until the team does this.
 
 - [ ] **Real contact details on `program_info`.** Both environments still carry the
-      seeded placeholders: `kortney@impact.org` (old domain) and `(317) 555-0100`
+      seeded placeholders: an email address on the old domain and `(317) 555-0100`
       (the reserved fictional 555-01xx block). Testers see these on Settings →
-      Program Info. Editable in the admin UI, no deploy needed. Same domain
-      blocker as custom SMTP for the email; the phone is independent.
+      Program Info. Editable in the admin UI, no deploy needed. The email may
+      wait for the sending domain; the phone does not.
 
 ## Closed 2026-09-22 — auth defects found during the Equus rename
 
@@ -175,8 +162,8 @@ Neither was a branding problem; both were found while verifying the rename.
       captured — `Sentry.init()` alone didn't do that. Active on prod after
       deploy. Optional follow-ups: client-side browser errors, source-map upload
       for readable stack traces, and request tracing via `wrapSentryHandleRequest`.
-- [ ] **Admin invite → accept E2E test (Phase F.2).** Deferred since SP5. Build
-      via the Supabase admin API (`generateLink`) — no public `/dev` route.
+- [x] **Admin invite → accept E2E test (Phase F.2).** Done on the migration branch: `tests/e2e/admin-invite-accept.spec.ts` creates
+      the invite as an admin and opens the link in another browser.
 
 ## Hardening / cleanup
 
@@ -186,27 +173,21 @@ Neither was a branding problem; both were found while verifying the rename.
       `<ref>.supabase.co` drops from DNS, every login returns "Invalid email or password",
       password reset silently no-ops; keyless `curl <ref>.supabase.co` → "Could not resolve
       host" when paused, HTTP 401 when live. The keep-alive cron below is now belt-and-braces.
-- [ ] **Enable the keep-alive cron (add anon-key secrets).** PR #122 (merged)
-      added a scheduled GitHub Action (`.github/workflows/keepalive.yml`) that
-      pings both projects every ~3 days, but it
-      warn-and-skips until two repo secrets exist: `SUPABASE_DEV_ANON_KEY` +
-      `SUPABASE_PROD_ANON_KEY` (the anon/public keys from Supabase → Project
-      Settings → API). Add at GitHub → Settings → Secrets and variables →
-      Actions, then run it once (Actions → Supabase keep-alive → Run workflow)
-      and confirm both report HTTP 200. Stopgap until the free-tier upgrade above.
-- [ ] **`#77` DB-role separation.** `db` and `dbService` still share one
-      BYPASSRLS connection. Split `DATABASE_SERVICE_URL` from `DATABASE_POOL_URL`
-      and downgrade the pool to a real `anon` Postgres role for genuine RLS.
-- [ ] **Remove the bootstrap test admin** if no longer needed — impact-prod has
-      both `matthew.smith@rapideo.com` (created during bootstrap) and
-      `matthew.smith@koehlerpartners.com`.
-- [ ] **`docs/seed-prod-runbook.md`.** Plan Task 18; the prod-bootstrap procedure
-      was executed 2026-05-26 but never written up as a repeatable runbook.
+- [x] **Keep-alive cron**: no longer needed. Both projects are on Pro, which does not pause, and they are retired after cutover.
+      `keepalive.yml` goes with them.
+- [ ] **`#77` Separate database logins.** Partly done on the migration branch: employer writes now really run under the access rules,
+      because `withUserDb` switches to the `authenticated` role. Still true: `db` and `dbService` use one login, which bypasses RLS,
+      so employer reads and all admin work are limited only by the queries. To finish: a restricted login for `DATABASE_POOL_URL`, and
+      `DATABASE_SERVICE_URL` for the other one.
+- [ ] **Remove the bootstrap test admin** if no longer needed — impact-prod has two
+      admin accounts for the same person, one of them from the bootstrap. The copy brings both across. Easiest after cutover, in
+      Settings → Users.
+- [x] **Runbook for setting up production**: now in `docs/deployment.md`. The new production database gets its data from the copy, so
+      `db:seed-prod` is not part of it.
 
 ## Deferred by stakeholder (revisit later)
 
-- [ ] **Netlify manual-publish gate.** Optionally lock auto-publishing so prod
-      builds run on merge but a human clicks "Publish deploy" to go live.
+- [x] **Netlify manual-publish gate**: dropped with the move to Vercel. The staging rule is the gate.
 - [x] **Post-mortem.** Done 2026-08-02 (PR #135) — `docs/case-study-2026-08-02.md`
       plus a standalone `docs/case-study-2026-08-02.html`. Covers the full arc
       (prototype 2026-04-16 → launch and hardening 2026-06-19) with figures
@@ -238,12 +219,8 @@ Neither was a branding problem; both were found while verifying the rename.
       the client files). Left over: the `phase` column still mixes free text and UUIDs (a migration; low value). The
       raw-UUID display is fixed in #160 (`phaseDisplayLabel`: label → legacy text as-is →
       "Phase removed" for a dangling id → "—").
-- [ ] **`db:seed` profile-restore ordering** — the base seed restores `profiles` BEFORE
-      `db:seed:demo` recreates the demo employers, so employer logins whose employer only exists
-      in demo data are skipped (locked out). Two dev accounts hit this 2026-09-11
-      (`hoosierbakery@impact.app`, `hopebridge@impact.app`) — restored from backup 2026-09-13,
-      but the ordering bug remains. Either run the restore again at the end of the demo seed, or
-      have the demo seed re-apply the skipped rows.
+- [x] **`db:seed` profile-restore ordering**: fixed on the migration branch. The seed keeps every account with its role and employer,
+      and changes nothing if it fails. (In September it locked out demo employers whose employer existed only in the demo data.)
 - [x] **Remove the `[chooser:*]` step-timing logs** (#147) — done 2026-09-14 (#153). (The staging
       Sentry vars from the incident reproduction were unset 2026-09-13.)
 - [ ] **Intern ID re-issue path** (spec D6 follow-up) — only if the program ever asks.
@@ -274,8 +251,7 @@ Neither was a branding problem; both were found while verifying the rename.
 
 ## Tooling / developer experience
 
-Recommended CLIs/integrations to de-friction the ops we hit during launch
-(2026-05-26). The Supabase CLI is already installed (v2.98) but underused.
+Ideas from the launch (2026-05-26). Items about Netlify and the Supabase CLI were dropped with the migration.
 
 - [x] **Supabase MCP** — done 2026-09-11 (`.mcp.json`, PR #141): `supabase-dev`
       writable, `supabase-prod` `read_only=true` (OAuth `database:read` only, no
@@ -286,18 +262,6 @@ Recommended CLIs/integrations to de-friction the ops we hit during launch
       Router serve 8, #173 Vite 8, #181 ESLint 10) and added those families to the
       ignore list (#177, #184). **Held: #182 `resend` 4→6**, pending the domain /
       Resend decision.
-- [ ] **Netlify MCP server** — still open. Deploy inspection is still CLI-only
-      (`netlify api getDeploy`, `netlify env:list`).
-- [ ] **Link the Supabase CLI** to both projects (`supabase link --project-ref
-      <ref>`) for direct DB access without juggling masked Netlify connection
-      strings; adopt **`supabase db dump`** as a pre-step before any destructive
-      DB op (prod migrations were run with no backup during launch). Now
-      feasible: the prod DB password was reset 2026-09-11 and lives in
-      `.env.prod.local` (see CLAUDE.md → "Running scripts against impact-prod").
-- [ ] **`dotenv-cli`** (dev dep) — `dotenv -e .env.prod.local -- npm run db:migrate`
-      to cleanly target a chosen env, replacing the `set -a; source …` pre-load.
-      The file MUST be `.env.prod.local`: `.gitignore` covers `.env.*.local` but
-      **not** `.env.prod`, which would be a committable prod credential.
 - [ ] **`@sentry/vite-plugin`** (dev dep) — upload source maps at build so
       Sentry shows real code, not minified stack traces (needs
       `SENTRY_AUTH_TOKEN`). This is the "readable stack traces" Sentry follow-up.

@@ -1,6 +1,6 @@
 {
   "$schema-comment": "Sub-project status seed. Updated on milestone-close PRs per spec \u00a72.13. Statuses: not-started | in-progress | complete. Counts are taken from the implementation plans committed under docs/superpowers/plans/.",
-  "asOf": "2026-12-01",
+  "asOf": "2026-12-23",
   "subProjects": [
     {
       "id": 0,
@@ -81,6 +81,14 @@
       "taskCount": 8,
       "prCount": 10,
       "summary": "The program team's post-launch punchlist (received 2026-09-11), tracked in docs/launch-todo.md. CLOSED 2026-09-21 once KP confirmed the last open questions (no alternate logo exists, cohort dates were already built, survey wording approved as-is). Delivered: dynamic greeting; Entry-Assessment 'barriers' renamed to Internship Participation Factors with PII-safe values (#138/#139/#140); First Initial + Last Name replaced by the portal-assigned Intern ID (#143/#144/#150 \u2014 the SP8 work); Equus Workforce Solutions logo and Equus green replacing the IMPACT gold accent (#154); internship dates editable on the record (#156); delete a deactivated user (#157); 'Submit' used consistently on every assessment form (#158). The rename was completed across the remaining user-facing strings on 2026-09-22 (#163/#166)."
+    },
+    {
+      "id": 10,
+      "name": "Vercel + Neon Migration",
+      "status": "in-progress",
+      "taskCount": 15,
+      "prCount": 0,
+      "summary": "Moves the portal from Netlify and Supabase to Vercel, Neon Postgres and Better Auth. The code is on a branch: new database baseline, own sign-in and one-time links, employer writes under the access rules, tests on local Postgres, a data copy script, updated docs. Not live. Still to do: staging on Vercel (Task 13), production cutover (Task 14), guides and clean-up (Task 15)."
     }
   ]
 }
