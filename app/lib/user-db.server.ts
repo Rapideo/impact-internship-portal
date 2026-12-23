@@ -19,8 +19,8 @@ export interface UserDbAuth {
  * RLS raises 42501 for a row the user may not store, but it only hides rows from
  * UPDATE and DELETE. Pass those through `requireWritten`.
  *
- * Handle database errors outside this call. One caught inside `fn` has already aborted
- * the transaction, so the call resolves normally but Postgres saves nothing.
+ * Handle database errors outside this call. One caught inside `fn` has already aborted the
+ * transaction, so the call rejects even if `fn` returns normally.
  */
 export function withUserDb<T>(auth: UserDbAuth, fn: (tx: Tx) => Promise<T>): Promise<T> {
   return withUserDbOn(db, auth, fn);
@@ -42,7 +42,10 @@ export function withUserDbOn<T>(
   return database.transaction(async (tx) => {
     await tx.execute(sql`SELECT set_config('request.jwt.claims', ${claims}, true)`);
     await tx.execute(sql`SET LOCAL ROLE authenticated`);
-    return fn(tx);
+    const result = await fn(tx);
+    // Postgres answers COMMIT on an aborted transaction with a silent rollback, so ask first.
+    await tx.execute(sql`SELECT 1`);
+    return result;
   });
 }
 

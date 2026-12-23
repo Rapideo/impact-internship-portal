@@ -157,6 +157,50 @@ describe('withUserDb: employer writes', () => {
   });
 });
 
+describe('withUserDb: an employer login with no employer', () => {
+  it('sees no employer data and cannot write any', async () => {
+    const asNobody = <T>(fn: (tx: Tx) => Promise<T>) =>
+      withUserDb({ userId: A.userId, role: 'employer', employerId: null }, fn);
+    // One statement at a time, so nothing overlaps on the connection.
+    const seen = await asNobody(async (tx) => [
+      ...(await tx.select({ id: employers.id }).from(employers)),
+      ...(await tx.select({ id: roles.id }).from(roles)),
+      ...(await tx.select({ id: cohorts.id }).from(cohorts)),
+      ...(await tx.select({ id: interns.id }).from(interns)),
+      ...(await tx.select({ id: assessmentSubmissions.id }).from(assessmentSubmissions)),
+    ]);
+    expect(seen).toEqual([]);
+
+    const insert = asNobody((tx) =>
+      tx.insert(roles).values({ employerId: A.employer, label: 'written by nobody' }),
+    );
+    expect(await codeOf(insert)).toBe('42501');
+    const update = asNobody(async (tx) =>
+      requireWritten(await tx.update(employers).set({ notes: 'written by nobody' }).returning()),
+    );
+    await expect(update).rejects.toBeInstanceOf(NothingWrittenError);
+  });
+});
+
+describe('withUserDb: an error caught inside fn', () => {
+  it('rejects, because Postgres has already discarded the writes', async () => {
+    const call = asA(async (tx) => {
+      requireWritten(
+        await tx
+          .update(employers)
+          .set({ notes: 'looks saved' })
+          .where(eq(employers.id, A.employer))
+          .returning(),
+      );
+      await tx.execute(sql`SELECT 1 / 0`).catch(() => {});
+      return 'saved';
+    });
+    expect(await codeOf(call)).toBe('25P02');
+    const [a] = await db.select().from(employers).where(eq(employers.id, A.employer));
+    expect(a?.notes).toBeNull();
+  });
+});
+
 /** Who the connection is acting as right now. */
 async function identity(on: Pick<Tx, 'execute'>) {
   const { rows } = await on.execute<{ pid: number; user: string; claims: string }>(sql`
