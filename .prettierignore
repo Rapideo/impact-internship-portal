@@ -1,5 +1,6 @@
 build/
 .react-router/
+.vercel/
 node_modules/
 coverage/
 playwright-report/

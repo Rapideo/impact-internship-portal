@@ -4,6 +4,9 @@
 [build]
   publish = "build/client"
   command = "npm run build"
+  # Skips every build, on every branch: exit code 0 means "stop". This code runs on Vercel and
+  # cannot run here, so the last deploy from before the move stays live. Build hooks ignore this.
+  ignore = "exit 0"
 
 [build.environment]
   NODE_VERSION = "22"

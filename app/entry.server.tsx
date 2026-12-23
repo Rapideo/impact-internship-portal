@@ -35,6 +35,12 @@ function keepPrivate(request: Request, headers: Headers): void {
   }
 }
 
+/** Keep every copy but production out of search results. Staging opens without a login. */
+function hideFromSearch(headers: Headers): void {
+  const environment = process.env.VERCEL_TARGET_ENV;
+  if (environment && environment !== 'production') headers.set('X-Robots-Tag', 'noindex');
+}
+
 // Report loader/action/render errors to Sentry via React Router's handleError
 // hook. Without this, Sentry.init() alone does NOT capture route-level errors
 // (the 500s that matter). When SENTRY_DSN is unset, Sentry.init() never ran so
@@ -47,6 +53,7 @@ export const handleError: HandleErrorFunction = (error, args) =>
 /** The requests the browser makes for data once the app is running. */
 export const handleDataRequest: HandleDataRequestFunction = (response, { request }) => {
   keepPrivate(request, response.headers);
+  hideFromSearch(response.headers);
   return response;
 };
 
@@ -60,6 +67,7 @@ export default function handleRequest(
   // loadContext: RouterContextProvider
 ) {
   keepPrivate(request, responseHeaders);
+  hideFromSearch(responseHeaders);
 
   // https://httpwg.org/specs/rfc9110.html#HEAD
   if (request.method.toUpperCase() === 'HEAD') {
