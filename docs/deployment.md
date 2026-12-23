@@ -341,7 +341,9 @@ The live site is untouched, so nothing has to be undone there.
 2. Tell the people from step 19 that they can keep using the old site.
 3. If the Ignored Build Step was already cleared, set it again (Task 13, step 12).
 4. If the `staging` environment already tracks `staging`, point it back at `vercel-staging`.
-5. Before the next attempt: if the copy was already applied, follow "Copying again". Otherwise start again at Task 14, step 1.
+5. If this was a retry after a rollback, pause the project. For the next attempt, follow "Trying the cutover again".
+6. If it was the first attempt: once the copy has been applied, the next one follows "Copying again". Otherwise start again at Task 14,
+   step 1.
 
 ## Redirecting the old address
 
@@ -467,10 +469,11 @@ unset SRC DST
 ## Copying again
 
 Production has no `--replace`, on purpose. If the copy must be done again, for example because something was entered on the old site after
-it, or after a rollback:
+it, follow these steps. After a rollback, start with "Trying the cutover again", which says when to use them.
 
 1. Ask Matt what to do with anything already entered on the new site. The next step takes it out of the database.
 2. **GATE.** With Matt's approval at that moment, restore Neon's main branch to the newest `before-copy` snapshot. Use a one-step restore.
+   If nothing was copied since the last restore, skip this step and the next, and check that `auth.users` and `public.interns` are empty.
 3. Go through "After restoring a Neon snapshot".
 4. Go on from Task 14, step 2. Skip only what you have checked is still in place. Netlify's builds in particular may be on again.
    **Always take the new snapshot in step 17:** Neon can restore a snapshot in this way only once.
@@ -490,6 +493,9 @@ Do this before you trust the app or a script again.
 5. If the app is running, sign in once.
 
 Neon keeps the replaced data as a branch named `... (old)`. It holds personal data. Delete it when Matt agrees that nothing in it is needed.
+**First look at its child branches.** After a restore of main, `staging` is probably one of them, and Neon then refuses to delete the old
+branch. **Never delete `staging` to get round that:** it holds the testers' data. Leave the old branch, and ask Matt how to remove the data
+in it.
 
 ## Rollback of the cutover
 
@@ -522,25 +528,30 @@ Bringing the migration back to `main` is itself the cutover, so it comes last.
 3. Only now, resume the project in Vercel: a paused project cannot build staging. Check: signing in on the new address is refused. With no
    accounts and no interns in the database, nobody can enter anything there.
 4. Point the `staging` environment back at `vercel-staging`.
-5. Go on with step 4 of "Copying again", through every gate of Task 14. From the copy in step 20 on, the new address works again with real
-   data, so do not wait long before the merge. If you must stop, pause the project again.
+5. Go on with step 4 of "Copying again", through every gate of Task 14, with these differences:
+   - In step 4, push to `vercel-staging` with `--force`: it may still hold the old branch.
+   - **When Matt has approved staging (step 6), pause the project again, before the copy.** Otherwise the version that was rolled back
+     serves real data on the new address, for as long as the approvals take. If staging must be built once more, resume for that build only,
+     and only before the copy.
+   - Resume the project after Matt's approval in step 25, just before the merge in step 27: a paused project does not build the merge.
 
 ## Final export
 
 Twice for each Supabase project: a trial during Task 13, and the real one before the project is deleted. In Git Bash, one line at a time.
-`<folder>` is outside this repo. It only reads the database.
+`<folder>` is outside this repo, and `<project>` is `impact-prod` or `impact-dev`: a second export with the same name replaces the first.
+It only reads the database.
 
 ```bash
 read -rsp 'Supabase URL: ' SRC; echo
-"/c/Program Files/PostgreSQL/18/bin/pg_dump" --format=custom --schema=public --schema=auth --file='<folder>/impact-prod.dump' "$SRC"
+"/c/Program Files/PostgreSQL/18/bin/pg_dump" --format=custom --schema=public --schema=auth --file='<folder>/<project>.dump' "$SRC"
 unset SRC
-"/c/Program Files/PostgreSQL/18/bin/pg_restore" --file=/dev/null '<folder>/impact-prod.dump' && echo readable
+"/c/Program Files/PostgreSQL/18/bin/pg_restore" --file=/dev/null '<folder>/<project>.dump' && echo readable
 ```
 
 The last line reads the whole file and prints `readable`. Then check that the accounts and the assessments are in it:
 
 ```bash
-"/c/Program Files/PostgreSQL/18/bin/pg_restore" --list '<folder>/impact-prod.dump' | grep -E 'TABLE DATA (auth users|public assessment_submissions) '
+"/c/Program Files/PostgreSQL/18/bin/pg_restore" --list '<folder>/<project>.dump' | grep -E 'TABLE DATA (auth users|public assessment_submissions) '
 ```
 
 Expected: two lines. If `pg_dump` stops on a table in `auth` that it may not read, note which one and tell Matt. The accounts are in
