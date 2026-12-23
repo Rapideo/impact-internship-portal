@@ -89,6 +89,8 @@ interface Options {
   cookie?: string;
   ip?: string;
   method?: string;
+  /** What a form POST claims to come from. Defaults to this site, as a browser sends. */
+  origin?: string;
 }
 /** Each request comes from its own address unless one is given. */
 async function visit(path: string, form?: Record<string, string>, options: Options = {}) {
@@ -98,6 +100,7 @@ async function visit(path: string, form?: Record<string, string>, options: Optio
       headers: {
         'x-vercel-forwarded-for': options.ip ?? `192.0.2.${nextIp++}`,
         ...(options.cookie ? { cookie: options.cookie } : {}),
+        ...(form ? { origin: options.origin ?? 'http://localhost:5173' } : {}),
       },
       ...(form ? { body: new URLSearchParams(form) } : {}),
     }),
@@ -208,7 +211,7 @@ describe.each([
   const submit = (token: string, options?: Options, confirm = NEW_PASSWORD) =>
     visit(url(token), { token, password: NEW_PASSWORD, confirm }, options);
   const expectPrivate = (page: Page) => {
-    expect(page.headers.get('Referrer-Policy')).toBe('no-referrer');
+    expect(page.headers.get('Referrer-Policy')).toBe('strict-origin');
     expect(page.headers.get('Cache-Control')).toBe('no-store');
   };
   const expectFormWith = (page: Page, token: string) => {
@@ -251,6 +254,34 @@ describe.each([
     expectRefused(await submit(expired));
   });
 
+  it.each(['', '.data'])(
+    'keeps the address private when the database fails (%s)',
+    async (suffix) => {
+      const token = await newToken(user.id, kind);
+      const link = `${path}${suffix}?token=${token}`;
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const select = vi.spyOn(db, 'select').mockImplementation(() => {
+        throw new Error('database unavailable');
+      });
+      const form = { token, password: NEW_PASSWORD, confirm: NEW_PASSWORD };
+      for (const page of [await visit(link), await visit(link, form)]) {
+        expect(page.status).toBe(500);
+        expectPrivate(page);
+      }
+      expect(log).toHaveBeenCalled();
+      select.mockRestore();
+      expect(await linksOf(user.id)).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    `${path.toUpperCase()}/`,
+    `${path.slice(0, -1)}%${path.charCodeAt(path.length - 1).toString(16)}`,
+  ])('keeps the address private however it is written: %s', async (written) => {
+    const token = await newToken(user.id, kind);
+    expectFormWith(await visit(`${written}?token=${token}`), token);
+  });
+
   it('keeps the link when the password is refused or the server is busy', async () => {
     const token = await newToken(user.id, kind);
     const short = await visit(url(token), { token, password: 'short', confirm: 'short' });
@@ -268,6 +299,17 @@ describe.each([
     expect((await submit(token)).location).not.toContain('error');
   });
 });
+
+/** Deleting a session fails, with an error that quotes `secret`. Returns what is logged. */
+function failToDeleteSessions(secret: string) {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const remove = db.delete.bind(db);
+  vi.spyOn(db, 'delete').mockImplementation(((table: never) => {
+    if (table === authSessions) throw new Error(`Failed query: params: ${secret}`);
+    return remove(table);
+  }) as never);
+  return log;
+}
 
 describe('/auth/reset', () => {
   const reset = async (options?: Options) => {
@@ -294,15 +336,12 @@ describe('/auth/reset', () => {
     SLOW,
   );
 
-  it('still reports the change if the earlier session could not be ended', async () => {
+  it('signs this browser out even if the earlier session could not be deleted', async () => {
     const cookie = cookieFrom(await signInAs(ADMIN.email));
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const remove = db.delete.bind(db);
-    vi.spyOn(db, 'delete').mockImplementation(((table: never) => {
-      if (table === authSessions) throw new Error(`Failed query: params: ${cookie}`);
-      return remove(table);
-    }) as never);
-    expect((await reset({ cookie })).location).toBe('/login?reset=ok');
+    const log = failToDeleteSessions(cookie);
+    const page = await reset({ cookie });
+    expect(page.location).toBe('/login?reset=ok');
+    expect(page.cookies.join()).toMatch(/session_token=;.*Max-Age=0/i);
     expect(log).toHaveBeenCalled();
     expect(log.mock.calls.flat().map(String).join()).not.toContain(cookie);
   });
@@ -347,6 +386,15 @@ describe('/auth/accept', () => {
     expect(alertIn(await visit(limited.location!))).toBe(
       'Your password is set. Sign in with your email and new password.',
     );
+
+    // The same when the earlier session could not be deleted either.
+    await db.update(authUsers).set({ emailVerified: false }).where(eq(authUsers.id, INVITED.id));
+    const other = cookieFrom(await signInAs(ADMIN.email));
+    failToDeleteSessions(other);
+    const stuck = await accept({ cookie: other });
+    expect(stuck.location).toBe('/login?accept=ok');
+    expect(stuck.cookies.join()).toMatch(/session_token=;.*Max-Age=0/i);
+    vi.restoreAllMocks();
 
     // The database failing at that point, rather than the sign-in being refused.
     await db.update(authUsers).set({ emailVerified: false }).where(eq(authUsers.id, INVITED.id));
@@ -458,6 +506,7 @@ describe('/auth/forgot', () => {
     const token = (await linksOf(EMPLOYER.id))[0]!.identifier.replace('reset-password:', '');
     expect(page.html).not.toContain(token);
     expect(logged()).toContain('validation_error');
+    expect(logged()).not.toContain('returning the link'); // it was thrown away
 
     // A database failure in the background must not become an unhandled rejection either.
     vi.spyOn(db, 'select').mockImplementation((() => {
@@ -521,8 +570,43 @@ describe('/sign-out', () => {
   });
 });
 
+// Otherwise another site could sign a visitor in to somebody else's account.
+describe('forms sent from elsewhere', () => {
+  // `null` is what a browser sends from a page whose referrer policy hides everything.
+  it.each(['https://elsewhere.example', 'null'])('are refused (%s)', async (origin) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const token = await newToken(INVITED.id, 'invite');
+    const accept = { token, password: NEW_PASSWORD, confirm: NEW_PASSWORD };
+    const signIn = { email: ADMIN.email, password: PASSWORD };
+    for (const suffix of ['', '.data']) {
+      for (const page of [
+        await visit(`/login${suffix}`, signIn, { origin }),
+        await visit(`/auth/accept${suffix}?token=${token}`, accept, { origin }),
+      ]) {
+        expect(page.status).toBe(400);
+        expect(page.cookies).toEqual([]);
+      }
+    }
+    expect(await linksOf(INVITED.id)).toHaveLength(1);
+    expect(await db.select().from(authAccounts).where(eq(authAccounts.userId, INVITED.id))).toEqual(
+      [],
+    );
+    for (const { id: userId } of [ADMIN, INVITED]) expect(await sessionsOf(userId)).toEqual([]);
+    expect(await db.select().from(loginAttempts)).toEqual([]);
+
+    // The same forms from this site work.
+    expect((await visit('/login', signIn)).location).toBe('/admin');
+    expect((await visit(`/auth/accept?token=${token}`, accept)).location).toBe('/employer');
+  });
+});
+
 it('/auth/callback is gone', async () => {
   const page = await visit('/auth/callback?code=x&next=/auth/reset');
   expect(page.status).toBe(404);
   expect(page.html).toContain('Page not found.');
+});
+
+it('an address that cannot be decoded is an ordinary 404', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  expect((await visit('/%E0%A4')).status).toBe(404);
 });

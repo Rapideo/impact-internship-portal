@@ -2,15 +2,9 @@
 // actions, rendered HTML and response headers, without building the app. The build plugin
 // would load .env.local, so the parts it generates are put together here instead.
 import { createElement } from 'react';
-import { renderToString } from 'react-dom/server';
 import type { RouteConfigEntry } from '@react-router/dev/routes';
-import {
-  createRequestHandler,
-  Outlet,
-  ServerRouter,
-  type EntryContext,
-  type ServerBuild,
-} from 'react-router';
+import { createRequestHandler, Outlet, type ServerBuild } from 'react-router';
+import * as entryServer from '../../app/entry.server';
 import routeConfig from '../../app/routes';
 
 const modules = import.meta.glob(
@@ -31,12 +25,6 @@ function addRoutes(entries: RouteConfigEntry[], parentId: string) {
 }
 addRoutes(await routeConfig, 'root');
 
-const render = (_: Request, status: number, headers: Headers, context: EntryContext) => {
-  headers.set('Content-Type', 'text/html');
-  const html = renderToString(createElement(ServerRouter, { context, url: 'http://localhost/' }));
-  return new Response(html, { status, headers });
-};
-
 const manifestRoutes = Object.fromEntries(
   Object.values(routes).map(({ module, ...route }) => {
     const { loader, action } = module as Record<string, unknown>;
@@ -46,7 +34,7 @@ const manifestRoutes = Object.fromEntries(
 
 export const handleRequest = createRequestHandler(
   {
-    entry: { module: { default: render } },
+    entry: { module: entryServer },
     routes,
     assets: { entry: { imports: [], module: '' }, routes: manifestRoutes, url: '', version: '' },
     publicPath: '/',

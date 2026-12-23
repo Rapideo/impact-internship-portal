@@ -163,7 +163,7 @@ export async function deliverLink(
     } catch (err) {
       // Only our own error's reason: any other message could quote the address or the link.
       const reason = err instanceof EmailSendError ? err.reason : 'unexpected error';
-      console.warn(`[account-links] ${to.kind} email not sent (${reason}); returning the link`);
+      console.warn(`[account-links] ${to.kind} email not sent (${reason})`);
     }
   }
   return { delivered: 'link', ...link };

@@ -5,13 +5,8 @@ import type { Route } from './+types/_public.auth.accept';
 import { AuthShell } from '~/components/auth/AuthShell';
 import { PublicNav } from '~/components/nav/PublicNav';
 import { PublicFooter } from '~/components/nav/PublicFooter';
-import { signIn, signOut, type SignInResult } from '~/lib/auth.server';
-import {
-  leaveLinkPage,
-  LINK_PAGE_HEADERS,
-  loadLinkPage,
-  submitLinkPage,
-} from '~/lib/link-page.server';
+import { signIn, signOutOfBrowser, type SignInResult } from '~/lib/auth.server';
+import { leaveLinkPage, loadLinkPage, submitLinkPage } from '~/lib/link-page.server';
 
 const NAV_LINKS = [
   { to: '/', label: 'Back to home' },
@@ -25,8 +20,6 @@ const FOOTER_LINKS = [
 
 export const meta: Route.MetaFunction = () => [{ title: 'Accept your invite · Equus Portal' }];
 
-export const headers: Route.HeadersFunction = () => LINK_PAGE_HEADERS;
-
 export const loader = ({ request }: Route.LoaderArgs) => loadLinkPage(request);
 
 export async function action({ request }: Route.ActionArgs) {
@@ -36,11 +29,7 @@ export async function action({ request }: Route.ActionArgs) {
   // The password is set and the link used up, so nothing after this may report a failure.
   // First end the session of whoever was signed in here.
   const signedOut = new Headers();
-  try {
-    await signOut(request, signedOut);
-  } catch (err) {
-    console.error(err);
-  }
+  await signOutOfBrowser(request, signedOut);
 
   const signedIn = new Headers();
   let result: SignInResult | undefined;

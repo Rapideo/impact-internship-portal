@@ -7,12 +7,13 @@ import * as Sentry from '@sentry/react-router';
 
 import { PassThrough } from 'node:stream';
 
-import type { AppLoadContext, EntryContext } from 'react-router';
+import type { AppLoadContext, EntryContext, HandleDataRequestFunction } from 'react-router';
 import { createReadableStreamFromReadable } from '@react-router/node';
 import { ServerRouter } from 'react-router';
 import { isbot } from 'isbot';
 import type { RenderToPipeableStreamOptions } from 'react-dom/server';
 import { renderToPipeableStream } from 'react-dom/server';
+import { protectLinkPage } from './lib/link-page.server';
 
 export const streamTimeout = 5_000;
 
@@ -23,6 +24,12 @@ export const streamTimeout = 5_000;
 // console output that Netlify function logs rely on.
 export const handleError = Sentry.createSentryHandleError({ logErrors: true });
 
+/** The requests the browser makes for data once the app is running. */
+export const handleDataRequest: HandleDataRequestFunction = (response, { request }) => {
+  protectLinkPage(request, response.headers);
+  return response;
+};
+
 export default function handleRequest(
   request: Request,
   responseStatusCode: number,
@@ -32,6 +39,8 @@ export default function handleRequest(
   // If you have middleware enabled:
   // loadContext: RouterContextProvider
 ) {
+  protectLinkPage(request, responseHeaders);
+
   // https://httpwg.org/specs/rfc9110.html#HEAD
   if (request.method.toUpperCase() === 'HEAD') {
     return new Response(null, {

@@ -1,4 +1,4 @@
-import { redirect } from 'react-router';
+import { matchPath, redirect } from 'react-router';
 import { checkLink, redeemLink } from './account-links.server';
 import { BUSY_MESSAGE, passwordProblem } from './password.server';
 
@@ -7,15 +7,39 @@ import { BUSY_MESSAGE, passwordProblem } from './password.server';
  * Opening the page only checks the link, because email scanners open links too.
  */
 
-/** For every response from these pages: their address holds a working link. */
-export const LINK_PAGE_HEADERS = {
-  'Referrer-Policy': 'no-referrer',
-  'Cache-Control': 'no-store',
-};
+const PATHS = ['/auth/reset', '/auth/accept'];
 
-/** A redirect away from a link page, carrying any cookies in `headers`. */
+/**
+ * These pages' addresses hold a working link, so keep them out of caches and out of the
+ * Referer sent to other pages and sites. `strict-origin`, not `no-referrer`: under that,
+ * browsers send `Origin: null` with a plain form submit, which React Router refuses.
+ */
+function keepAddressPrivate(headers: Headers): void {
+  headers.set('Referrer-Policy', 'strict-origin');
+  headers.set('Cache-Control', 'no-store');
+}
+
+/**
+ * Called by entry.server for every page and data response, errors included, which a route's
+ * own `headers` would miss. Matches the path as React Router does: any case, encoded or not.
+ * Only React Router's bare text replies (a refused cross-site form, a failed render) skip it.
+ */
+export function protectLinkPage(request: Request, headers: Headers): void {
+  let path = new URL(request.url).pathname.replace(/\.data$/, '');
+  try {
+    path = decodeURI(path);
+  } catch {
+    // Not a valid address, so not one of these pages.
+  }
+  if (PATHS.some((page) => matchPath(page, path))) keepAddressPrivate(headers);
+}
+
+/**
+ * A redirect away from a link page, carrying any cookies in `headers`. A redirect for a whole
+ * page does not pass through entry.server, so it gets its headers here.
+ */
 export function leaveLinkPage(to: string, headers = new Headers()): Response {
-  for (const [name, value] of Object.entries(LINK_PAGE_HEADERS)) headers.set(name, value);
+  keepAddressPrivate(headers);
   return redirect(to, { headers });
 }
 

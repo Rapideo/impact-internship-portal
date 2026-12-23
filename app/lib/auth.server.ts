@@ -167,9 +167,29 @@ export async function signOut(request: Request, headers: Headers): Promise<void>
       query: { disableRefresh: true },
     });
     if (current) await db.delete(authSessions).where(eq(authSessions.id, current.session.id));
-    const result = await api.signOut({ headers: request.headers, returnHeaders: true });
-    copyCookies(result.headers, headers);
+    await clearSessionCookie(request, headers);
   } catch (err) {
     throw authFailure('signing out', err);
+  }
+}
+
+/** Better Auth's signOut clears the cookie even if it cannot delete the session. */
+async function clearSessionCookie(request: Request, headers: Headers): Promise<void> {
+  const result = await getAuth().api.signOut({ headers: request.headers, returnHeaders: true });
+  copyCookies(result.headers, headers);
+}
+
+/**
+ * `signOut` for a page that has already done something it cannot undo. Never throws, and
+ * clears the cookie even if the session could not be ended; that is logged.
+ */
+export async function signOutOfBrowser(request: Request, headers: Headers): Promise<void> {
+  try {
+    await signOut(request, headers);
+  } catch (err) {
+    console.error(err);
+    await clearSessionCookie(request, headers).catch((e: unknown) =>
+      console.error(authFailure('clearing the session cookie', e)),
+    );
   }
 }

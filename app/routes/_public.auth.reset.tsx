@@ -5,13 +5,8 @@ import type { Route } from './+types/_public.auth.reset';
 import { AuthShell } from '~/components/auth/AuthShell';
 import { PublicNav } from '~/components/nav/PublicNav';
 import { PublicFooter } from '~/components/nav/PublicFooter';
-import { signOut } from '~/lib/auth.server';
-import {
-  leaveLinkPage,
-  LINK_PAGE_HEADERS,
-  loadLinkPage,
-  submitLinkPage,
-} from '~/lib/link-page.server';
+import { signOutOfBrowser } from '~/lib/auth.server';
+import { leaveLinkPage, loadLinkPage, submitLinkPage } from '~/lib/link-page.server';
 
 const NAV_LINKS = [
   { to: '/', label: 'Back to home' },
@@ -25,8 +20,6 @@ const FOOTER_LINKS = [
 
 export const meta: Route.MetaFunction = () => [{ title: 'Reset your password · Equus Portal' }];
 
-export const headers: Route.HeadersFunction = () => LINK_PAGE_HEADERS;
-
 export const loader = ({ request }: Route.LoaderArgs) => loadLinkPage(request);
 
 export async function action({ request }: Route.ActionArgs) {
@@ -36,11 +29,7 @@ export async function action({ request }: Route.ActionArgs) {
   // That ended the person's own sessions. This ends the one in this browser, whoever's it is,
   // because /login sends anyone signed in straight to their dashboard.
   const headers = new Headers();
-  try {
-    await signOut(request, headers);
-  } catch (err) {
-    console.error(err); // the password is already changed, so do not report a failure
-  }
+  await signOutOfBrowser(request, headers);
   throw leaveLinkPage('/login?reset=ok', headers);
 }
 
