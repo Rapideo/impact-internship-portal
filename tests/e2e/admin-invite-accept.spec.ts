@@ -60,6 +60,7 @@ test("cancelling an invite removes only that login, not a colleague's added sinc
   page,
   browser,
 }) => {
+  test.slow(); // three browsers' worth of steps, close to half the usual limit
   const [employer] = await withDatabase(
     (sql) => sql`INSERT INTO public.employers (name) VALUES (${EMPLOYER_NAME}) RETURNING id`,
   );
