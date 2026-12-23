@@ -3,7 +3,7 @@
 // Owns every user whose email starts with `account-test-`, and one employer with its cohort
 // and intern. Never sends email: `sendEmail` is replaced and the Resend settings are blank.
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
-import { and, eq, inArray, isNull, like, not } from 'drizzle-orm';
+import { and, eq, inArray, isNull, like, not, sql } from 'drizzle-orm';
 import {
   assessmentSubmissions,
   authAccounts,
@@ -58,11 +58,12 @@ const OURS = like(authUsers.email, 'account-test-%');
 const email = (name: string) => `account-test-${name}@example.com`;
 
 async function removeFixtures() {
-  const users = await db.select({ id: authUsers.id }).from(authUsers).where(OURS);
-  const ids = users.map((u) => u.id);
-  await db.delete(authVerifications).where(inArray(authVerifications.value, ids));
   await db.delete(assessmentSubmissions).where(eq(assessmentSubmissions.internId, INTERN));
   await db.delete(authUsers).where(OURS);
+  // Links have no foreign key: remove those whose account is gone.
+  await db
+    .delete(authVerifications)
+    .where(sql`${authVerifications.value} NOT IN (SELECT id::text FROM auth.users)`);
   await db.delete(interns).where(eq(interns.id, INTERN));
   await db.delete(employers).where(eq(employers.id, EMPLOYER));
   await db.delete(loginAttempts);
@@ -102,6 +103,8 @@ const signInAs = (address: string) =>
     password: PASSWORD,
   });
 const status = async (userId: string) => (await getAccount(userId))?.status;
+const linksOf = (userId: string) =>
+  db.select().from(authVerifications).where(eq(authVerifications.value, userId));
 const ourUsers = () => db.select().from(authUsers).where(OURS);
 function tokenIn(delivery: Delivery): string {
   if (delivery.delivered !== 'link') throw new Error('expected a link');
@@ -191,6 +194,7 @@ describe('invites', () => {
     const { userId } = await inviteAccount(admin('invitee'));
     await cancelInvite({ userId });
     expect(await ourUsers()).toEqual([]);
+    expect(await linksOf(userId)).toEqual([]);
     const accepted = await activeAccount('accepted');
     await expect(cancelInvite({ userId: accepted })).rejects.toThrow(/Only pending/);
     await expect(resendInvite({ userId: accepted })).rejects.toThrow(/already been accepted/);
@@ -217,6 +221,7 @@ describe('invites', () => {
     await revokeEmployerAccess({ employerId: EMPLOYER });
     expect(await employerAccountStatus(EMPLOYER)).toBe('none');
     expect((await ourUsers()).map((u) => u.id)).toEqual([bystander]);
+    expect(await linksOf(invite.userId)).toEqual([]);
   });
 });
 
@@ -285,12 +290,12 @@ describe('deactivating', () => {
 
   it('says so when the account does not exist', async () => {
     for (const change of [
-      deactivateAccount({ userId: MISSING }),
-      reactivateAccount({ userId: MISSING }),
-      changeAccountRole({ userId: MISSING, role: 'admin', employerId: null }),
-      resendInvite({ userId: MISSING }),
+      () => deactivateAccount({ userId: MISSING }),
+      () => reactivateAccount({ userId: MISSING }),
+      () => changeAccountRole({ userId: MISSING, role: 'admin', employerId: null }),
+      () => resendInvite({ userId: MISSING }),
     ]) {
-      await expect(change).rejects.toThrow('Account not found.');
+      await expect(change()).rejects.toThrow('Account not found.');
     }
   });
 });

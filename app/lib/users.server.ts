@@ -313,6 +313,7 @@ export async function cancelInvite(args: { userId: string }): Promise<void> {
       )
       .returning({ id: authUsers.id });
     if (!deleted.length) throw new AccountError('Only pending invite accounts can be cancelled.');
+    await cancelLinks(tx, args.userId); // no foreign key, so they do not cascade
   });
 }
 

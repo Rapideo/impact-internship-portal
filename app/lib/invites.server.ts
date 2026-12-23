@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { authUsers, profiles } from '../../db/schema';
-import type { Delivery } from './account-links.server';
+import { cancelLinks, type Delivery } from './account-links.server';
 import { AccountError } from './auth.server';
 import { db } from './db.server';
 import { inviteAccount, resendInvite } from './users.server';
@@ -31,17 +31,17 @@ export async function resendEmployerInvite(args: { employerId: string }): Promis
 
 /** Delete every login tied to this employer, active or not. */
 export async function revokeEmployerAccess(args: { employerId: string }): Promise<void> {
-  await db
-    .delete(authUsers)
-    .where(
-      inArray(
-        authUsers.id,
-        db
-          .select({ userId: profiles.userId })
-          .from(profiles)
-          .where(eq(profiles.employerId, args.employerId)),
-      ),
-    );
+  await db.transaction(async (tx) => {
+    const ofEmployer = tx
+      .select({ userId: profiles.userId })
+      .from(profiles)
+      .where(eq(profiles.employerId, args.employerId));
+    const deleted = await tx
+      .delete(authUsers)
+      .where(inArray(authUsers.id, ofEmployer))
+      .returning({ id: authUsers.id });
+    for (const { id } of deleted) await cancelLinks(tx, id);
+  });
 }
 
 export async function employerAccountStatus(employerId: string): Promise<EmployerAccountStatus> {
