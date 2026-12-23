@@ -3,8 +3,9 @@
 // that forgot to mock one cannot reach a real database. Tests that need one live in
 // tests/rls/, which only runs against a local one.
 Object.assign(process.env, {
-  DATABASE_URL: 'postgresql://fake',
-  DATABASE_POOL_URL: 'postgresql://fake',
+  // Local, as the app refuses anything else in development, on a port where nothing listens.
+  DATABASE_URL: 'postgresql://localhost:1/fake',
+  DATABASE_POOL_URL: 'postgresql://localhost:1/fake',
   BETTER_AUTH_SECRET: 'fake',
   RESEND_API_KEY: 'fake',
   RESEND_FROM: 'fake@example.com',

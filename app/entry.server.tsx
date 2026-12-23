@@ -3,6 +3,7 @@
 // is a no-op when SENTRY_DSN is unset, so the import is safe in every
 // environment (dev, CI, preview, production-without-Sentry).
 import './instrument.server.mjs';
+import './lib/dev-database.server'; // then this, before anything can open a database
 import * as Sentry from '@sentry/react-router';
 
 import { PassThrough } from 'node:stream';
