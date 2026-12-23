@@ -79,7 +79,11 @@ export async function action({ request, params }: Route.ActionArgs) {
       return invite.delivered === 'link' ? data({ link: invite }, { headers }) : done('resent');
     }
     if (intent === 'revoke') {
-      await revokeEmployerAccess({ employerId });
+      await revokeEmployerAccess({
+        employerId,
+        accountId: String(fd.get('accountId') ?? ''),
+        shownStatus: String(fd.get('shownStatus') ?? ''),
+      });
       return done('revoked');
     }
     return data({ error: `Unknown action: ${intent}` }, { headers });
@@ -263,6 +267,7 @@ export default function EmployerDetail() {
           employerId={employer.id}
           contactEmail={employer.contactEmail}
           status={account.status}
+          accountId={account.userId}
           accountEmail={account.email}
           error={actionData?.error ?? null}
           success={accountSuccess}

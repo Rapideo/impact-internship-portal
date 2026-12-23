@@ -19,6 +19,7 @@ export interface EmployerAccountCardProps {
   employerId: string;
   contactEmail: string | null;
   status: EmployerAccountStatus;
+  accountId: string | null;
   accountEmail: string | null;
   error?: string | null;
   success?: string | null;
@@ -44,11 +45,19 @@ export function EmployerAccountCard(props: EmployerAccountCardProps) {
 
   const isPending = props.status === 'pending';
   const revokeLabel = isPending ? 'CANCEL INVITE' : 'REVOKE ACCESS';
-  const revokeTitle = isPending ? 'Cancel this invite?' : "Revoke this employer's account?";
+  const revokeTitle = isPending ? 'Cancel this invite?' : 'Revoke this account?';
   const revokeBody = isPending
-    ? 'The invitation link will stop working. You can re-invite later from this page.'
-    : 'They will lose access immediately. You can re-invite later from this page.';
+    ? `The invitation link for ${props.accountEmail} will stop working. You can re-invite later from this page.`
+    : `${props.accountEmail} will lose access immediately. You can re-invite later from this page.`;
   const revokeButtonText = isPending ? 'Cancel Invite' : 'Revoke Access';
+  // Says which account the admin was looking at, so that no other can be removed.
+  const revokeForm = (
+    <Form method="post" action={action} id="employer-account-revoke-form" hidden>
+      <input type="hidden" name="intent" value="revoke" />
+      <input type="hidden" name="accountId" value={props.accountId ?? ''} />
+      <input type="hidden" name="shownStatus" value={props.status} />
+    </Form>
+  );
 
   return (
     <section
@@ -114,9 +123,7 @@ export function EmployerAccountCard(props: EmployerAccountCardProps) {
             <button type="button" className="btn btn--danger" onClick={() => setRevokeOpen(true)}>
               Cancel invite
             </button>
-            <Form method="post" action={action} id="employer-account-revoke-form" hidden>
-              <input type="hidden" name="intent" value="revoke" />
-            </Form>
+            {revokeForm}
           </div>
         </div>
       )}
@@ -130,9 +137,7 @@ export function EmployerAccountCard(props: EmployerAccountCardProps) {
             <button type="button" className="btn btn--danger" onClick={() => setRevokeOpen(true)}>
               Revoke access
             </button>
-            <Form method="post" action={action} id="employer-account-revoke-form" hidden>
-              <input type="hidden" name="intent" value="revoke" />
-            </Form>
+            {revokeForm}
           </div>
         </div>
       )}

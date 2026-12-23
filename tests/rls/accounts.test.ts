@@ -55,6 +55,10 @@ const EMPLOYER = 'aeaeaeae-0000-4000-8000-0000000000e1';
 const COHORT = 'aeaeaeae-0000-4000-8000-0000000000c1';
 const INTERN = 'aeaeaeae-0000-4000-8000-0000000000a1';
 const MISSING = 'aeaeaeae-0000-4000-8000-0000000000ff';
+const OTHER_EMPLOYER = 'aeaeaeae-0000-4000-8000-0000000000e2';
+/** What the employer page says when it will not remove an account. */
+const CHANGED =
+  'This account has changed since you opened the page. Check it again before removing it.';
 const OURS = like(authUsers.email, 'account-test-%');
 const email = (name: string) => `account-test-${name}@example.com`;
 
@@ -66,7 +70,7 @@ async function removeFixtures() {
     .delete(authVerifications)
     .where(sql`${authVerifications.value} NOT IN (SELECT id::text FROM auth.users)`);
   await db.delete(interns).where(eq(interns.id, INTERN));
-  await db.delete(employers).where(eq(employers.id, EMPLOYER));
+  await db.delete(employers).where(inArray(employers.id, [EMPLOYER, OTHER_EMPLOYER]));
   await db.delete(loginAttempts);
 }
 
@@ -246,7 +250,11 @@ describe('invites', () => {
     await db.update(authUsers).set({ emailVerified: true }).where(eq(authUsers.id, invite.userId));
     expect((await employerAccount(EMPLOYER)).status).toBe('active');
     await expect(resendEmployerInvite({ employerId: EMPLOYER })).rejects.toThrow(/No pending/);
-    await revokeEmployerAccess({ employerId: EMPLOYER });
+    await revokeEmployerAccess({
+      employerId: EMPLOYER,
+      accountId: invite.userId,
+      shownStatus: 'active',
+    });
     expect((await employerAccount(EMPLOYER)).status).toBe('none');
     expect((await ourUsers()).map((u) => u.id)).toEqual([bystander]);
     expect(await linksOf(invite.userId)).toEqual([]);
@@ -263,6 +271,152 @@ describe('invites', () => {
   });
 });
 
+describe('revokeEmployerAccess', () => {
+  const revoke = (accountId: string, shownStatus: string, employerId = EMPLOYER) =>
+    revokeEmployerAccess({ employerId, accountId, shownStatus });
+  const invite = (name: string) => inviteEmployerUser({ employerId: EMPLOYER, email: email(name) });
+
+  it('removes one login and its links, and leaves the others with theirs', async () => {
+    const shown = await activeAccount('shown', 'employer');
+    const colleague = await activeAccount('colleague', 'employer');
+    const pending = await invite('pending');
+    const shownReset = await createResetLink({ userId: shown });
+    const colleagueReset = await createResetLink({ userId: colleague });
+    await db.insert(authSessions).values(
+      [shown, colleague].map((userId) => ({
+        userId,
+        token: `account-test-${userId}`,
+        expiresAt: new Date(Date.now() + 60_000),
+      })),
+    );
+
+    await revoke(shown, 'active');
+    expect((await ourUsers()).map((u) => u.id).sort()).toEqual([colleague, pending.userId].sort());
+    expect(await linksOf(shown)).toEqual([]);
+    expect(await checkLink(tokenIn(shownReset))).toBeNull();
+    expect(await checkLink(tokenIn(colleagueReset))).toMatchObject({ userId: colleague });
+    expect(await checkLink(tokenIn(pending))).toMatchObject({ userId: pending.userId });
+    const sessions = await db
+      .select({ userId: authSessions.userId })
+      .from(authSessions)
+      .where(inArray(authSessions.userId, [shown, colleague]));
+    expect(sessions).toEqual([{ userId: colleague }]);
+  });
+
+  it('refuses an account whose status is not the one shown', async () => {
+    const pending = (await invite('pending')).userId;
+    const active = await activeAccount('active', 'employer');
+    await expect(revoke(pending, 'active')).rejects.toThrow(CHANGED);
+    await expect(revoke(active, 'pending')).rejects.toThrow(CHANGED);
+    expect(await ourUsers()).toHaveLength(2);
+    expect(await linksOf(pending)).toHaveLength(1);
+  });
+
+  it('still removes an account deactivated since the page was opened', async () => {
+    const pending = (await invite('pending')).userId;
+    const active = await activeAccount('active', 'employer');
+    for (const [userId, shown] of [
+      [pending, 'pending'],
+      [active, 'active'],
+    ] as const) {
+      await deactivateAccount({ userId });
+      await revoke(userId, shown);
+    }
+    expect(await ourUsers()).toEqual([]);
+  });
+
+  describe('at the same moment as another change', () => {
+    /** Queries in this database that are waiting for a lock. */
+    const expectWaiting = (count: number) =>
+      vi.waitFor(
+        async () => {
+          const { rows } = await db.execute<{ n: number }>(sql`
+            SELECT count(*)::int AS n FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'`);
+          expect(rows[0]!.n).toBe(count);
+        },
+        { timeout: 8000 },
+      );
+    /** Start both while the account is locked, so that they get it in this order. */
+    async function inOrder<A, B>(
+      userId: string,
+      first: () => Promise<A>,
+      second: () => Promise<B>,
+    ) {
+      let both!: Promise<[PromiseSettledResult<A>, PromiseSettledResult<B>]>;
+      await db.transaction(async (tx) => {
+        await tx.select().from(authUsers).where(eq(authUsers.id, userId)).for('update');
+        const a = first();
+        a.catch(() => {});
+        await expectWaiting(1);
+        both = Promise.allSettled([a, second()]);
+        await expectWaiting(2);
+      });
+      return both;
+    }
+    const refused = { status: 'rejected', reason: expect.objectContaining({ message: CHANGED }) };
+
+    it('refuses an invite that is being accepted, which then works', async () => {
+      const pending = await invite('pending');
+      const results = await inOrder(
+        pending.userId,
+        () => redeemLink(tokenIn(pending), PASSWORD),
+        () => revoke(pending.userId, 'pending'),
+      );
+      expect(results).toEqual([
+        { status: 'fulfilled', value: { ok: true, email: email('pending') } },
+        refused,
+      ]);
+      expect(await status(pending.userId)).toBe('active');
+      expect(await signInAs(email('pending'))).toMatchObject({ ok: true });
+    });
+
+    it('once an invite is being cancelled, it cannot be accepted', async () => {
+      const pending = await invite('pending');
+      const results = await inOrder(
+        pending.userId,
+        () => revoke(pending.userId, 'pending'),
+        () => redeemLink(tokenIn(pending), PASSWORD),
+      );
+      expect(results).toEqual([
+        { status: 'fulfilled', value: undefined },
+        { status: 'fulfilled', value: { ok: false, reason: 'invalid-link' } },
+      ]);
+      expect(await ourUsers()).toEqual([]);
+      expect(await linksOf(pending.userId)).toEqual([]);
+    });
+
+    it('two removals of one account: the second is refused', async () => {
+      const shown = await activeAccount('shown', 'employer');
+      const colleague = await activeAccount('colleague', 'employer');
+      const remove = () => revoke(shown, 'active');
+      expect(await inOrder(shown, remove, remove)).toEqual([
+        { status: 'fulfilled', value: undefined },
+        refused,
+      ]);
+      expect((await ourUsers()).map((u) => u.id)).toEqual([colleague]);
+    });
+
+    it.each([
+      ['moved to another employer', { role: 'employer', employerId: OTHER_EMPLOYER }],
+      ['made an admin', { role: 'admin', employerId: null }],
+    ] as const)('refuses an account being %s', async (_, change) => {
+      await db
+        .insert(employers)
+        .values({ id: OTHER_EMPLOYER, name: 'Other Account Test Employer' });
+      const userId = await activeAccount('mover', 'employer');
+      let revoking!: Promise<PromiseSettledResult<void>[]>;
+      await db.transaction(async (tx) => {
+        await tx.update(profiles).set(change).where(eq(profiles.userId, userId));
+        revoking = Promise.allSettled([revoke(userId, 'active')]);
+        await expectWaiting(1);
+      });
+      expect(await revoking).toEqual([refused]);
+      expect(await getAccount(userId)).toMatchObject(change);
+    });
+  });
+});
+
 // The admin pages show these messages, and Drizzle quotes the query and its values.
 describe('a database failure', () => {
   it.each([
@@ -271,7 +425,11 @@ describe('a database failure', () => {
     ['reading the account for a reset link', () => createResetLink({ userId: MISSING })],
     ['reading the account for an invite', () => resendInvite({ userId: MISSING })],
     ['finding the invite to resend', () => resendEmployerInvite({ employerId: MISSING })],
-    ['revoking access', () => revokeEmployerAccess({ employerId: MISSING })],
+    [
+      'revoking access',
+      () =>
+        revokeEmployerAccess({ employerId: MISSING, accountId: MISSING, shownStatus: 'active' }),
+    ],
   ])('%s: the error quotes nothing', async (_, call) => {
     const fail = () => {
       throw new Error(`Failed query: select secrets params: ${MISSING}`);

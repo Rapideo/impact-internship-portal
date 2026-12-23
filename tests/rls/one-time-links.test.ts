@@ -303,8 +303,9 @@ describe('Create reset link', () => {
 
 describe("the employer page's account card", () => {
   const card = (page: Page) => page.html.slice(page.html.indexOf('EMPLOYER LOGIN'));
-  /** Oldest first. */
+  /** Oldest first. Returns their ids. */
   async function addAccounts(...added: { email: string; verified?: true; deactivated?: true }[]) {
+    const ids: string[] = [];
     for (const [i, { email, verified, deactivated }] of added.entries()) {
       const [user] = await db
         .insert(authUsers)
@@ -318,7 +319,9 @@ describe("the employer page's account card", () => {
       await db
         .insert(profiles)
         .values({ userId: user!.id, role: 'employer', employerId: EMPLOYER });
+      ids.push(user!.id);
     }
+    return ids;
   }
   const A = 'one-time-link-a@example.com';
   const B = 'one-time-link-b@example.com';
@@ -374,10 +377,172 @@ describe("the employer page's account card", () => {
     );
   });
 
-  it('revokes access', async () => {
-    await addInvited();
-    const page = await post(employerPage, { intent: 'revoke' });
-    expect(page.location).toBe(`${employerPage}?account=revoked`);
-    expect((await ourUsers()).map((u) => u.id)).not.toContain(INVITED.id);
+  describe('Cancel invite and Revoke access', () => {
+    const CHANGED =
+      'This account has changed since you opened the page. Check it again before removing it.';
+    /** What the page's own hidden form would send. */
+    function revokeForm(page: Page): Record<string, string> {
+      const form = /<form[^>]*id="employer-account-revoke-form"[^]*?<\/form>/.exec(page.html)![0];
+      const inputs = form.matchAll(/name="([^"]*)" value="([^"]*)"/g);
+      return Object.fromEntries([...inputs].map(([, name, value]) => [name, value]));
+    }
+    const openForm = async () => revokeForm(await get(employerPage));
+    const employerLogins = async () => {
+      const logins = await db
+        .select({ email: authUsers.email })
+        .from(authUsers)
+        .innerJoin(profiles, eq(profiles.userId, authUsers.id))
+        .where(eq(profiles.employerId, EMPLOYER));
+      return logins.map((login) => login.email);
+    };
+    function expectRefused(page: Page) {
+      expect([page.status, page.location]).toEqual([200, null]);
+      expect(alertIn(page)).toBe(CHANGED);
+    }
+    async function signInAsEmployer(user: { id: string; email: string }) {
+      await db.insert(authAccounts).values({
+        userId: user.id,
+        accountId: user.id,
+        providerId: 'credential',
+        password: await bcrypt.hash(PASSWORD, 4),
+      });
+      return cookieFrom(await visit('/login', { email: user.email, password: PASSWORD }));
+    }
+
+    it('removes only the login shown, ends its session and link, then shows the next', async () => {
+      const [a, b] = await addAccounts({ email: A, verified: true }, { email: B, verified: true });
+      const theirs = await signInAsEmployer({ id: b!, email: B });
+      const colleagues = await signInAsEmployer({ id: a!, email: A });
+      await post(manage({ id: b! }), { intent: 'reset-link' });
+      const token = await newToken();
+      const opens = (as: string) => visit('/employer', undefined, { cookie: as });
+      expect((await opens(theirs)).status).toBe(200);
+
+      const form = await openForm();
+      expect(form).toEqual({ intent: 'revoke', accountId: b, shownStatus: 'active' });
+      const page = await post(employerPage, form);
+      expect(page.location).toBe(`${employerPage}?account=revoked`);
+      expect(await employerLogins()).toEqual([A]);
+      expect((await opens(theirs)).location).toBe('/login');
+      expect((await opens(colleagues)).status).toBe(200);
+      expect(await checkLink(token)).toBeNull();
+      expect((await get(`/auth/reset?token=${token}`)).location).toBe('/login?error=link-invalid');
+      const after = await get(page.location!);
+      expect(after.html).toContain(`Signed in as <strong>${A}</strong>`);
+      expect(after.html).toContain('Access revoked.');
+    });
+
+    it('cancels the invite shown, not a login added since', async () => {
+      await addAccounts({ email: A });
+      const form = await openForm();
+      expect(form).toMatchObject({ intent: 'revoke', shownStatus: 'pending' });
+      await addAccounts({ email: B, verified: true });
+      expect((await post(employerPage, form)).location).toBe(`${employerPage}?account=revoked`);
+      expect(await employerLogins()).toEqual([B]);
+    });
+
+    it('refuses an invite accepted since, and shows it as active', async () => {
+      const [a] = await addAccounts({ email: A });
+      const form = await openForm();
+      await db.update(authUsers).set({ emailVerified: true }).where(eq(authUsers.id, a!));
+      const page = await post(employerPage, form);
+      expectRefused(page);
+      expect(card(page)).toContain(`Signed in as <strong>${A}</strong>`);
+      expect(revokeForm(page)).toEqual({ ...form, shownStatus: 'active' });
+      expect(await employerLogins()).toEqual([A]);
+    });
+
+    it('refuses the same form sent twice, and shows who is left', async () => {
+      await addAccounts({ email: A, verified: true }, { email: B, verified: true });
+      const form = await openForm();
+      await post(employerPage, form);
+      const again = await post(employerPage, form);
+      expectRefused(again);
+      expect(card(again)).toContain(`Signed in as <strong>${A}</strong>`);
+      expect(await employerLogins()).toEqual([A]);
+    });
+
+    it('says so when nobody is left to show', async () => {
+      await addAccounts({ email: A });
+      const form = await openForm();
+      await post(employerPage, form);
+      const again = await post(employerPage, form);
+      expectRefused(again);
+      expect(card(again)).toContain('No account');
+    });
+
+    it.each([
+      ['pending', { email: A, deactivated: true }],
+      ['active', { email: A, verified: true, deactivated: true }],
+    ] as const)('removes a deactivated account shown as %s', async (shownStatus, account) => {
+      await addAccounts(account);
+      const form = await openForm();
+      expect(form).toMatchObject({ shownStatus });
+      expect((await post(employerPage, form)).location).toBe(`${employerPage}?account=revoked`);
+      expect(await employerLogins()).toEqual([]);
+    });
+
+    // A status that is not checked must not pass for "pending", which is what it is here.
+    it.each([
+      ['no status', {}],
+      ['an empty status', { shownStatus: '' }],
+      ['a status the card has no button for', { shownStatus: 'none' }],
+      ['a made-up status', { shownStatus: 'PENDING' }],
+    ])('refuses to cancel an invite when sent %s', async (_, status) => {
+      const [accountId] = await addAccounts({ email: A });
+      const page = await post(employerPage, { intent: 'revoke', accountId: accountId!, ...status });
+      expectRefused(page);
+      expect(card(page)).toContain(`Invited <strong>${A}</strong>`);
+      expect(await employerLogins()).toEqual([A]);
+    });
+
+    describe('refuses, and removes nobody, when sent', () => {
+      const OTHER_EMPLOYER = id(7);
+      const removeOther = async () => {
+        await db.delete(authUsers).where(eq(authUsers.email, B));
+        await db.delete(employers).where(eq(employers.id, OTHER_EMPLOYER));
+      };
+      let ids: Record<'shown' | 'elsewhere', string>;
+      beforeEach(async () => {
+        await removeOther();
+        const [shown, elsewhere] = await addAccounts(
+          { email: A, verified: true },
+          { email: B, verified: true },
+        );
+        ids = { shown: shown!, elsewhere: elsewhere! };
+        await db.insert(employers).values({ id: OTHER_EMPLOYER, name: 'Another Link Employer' });
+        await db
+          .update(profiles)
+          .set({ employerId: OTHER_EMPLOYER })
+          .where(eq(profiles.userId, ids.elsewhere));
+      });
+      afterEach(removeOther);
+
+      it.each([
+        ["another employer's login", () => ({ accountId: ids.elsewhere, shownStatus: 'active' })],
+        ["an admin's login", () => ({ accountId: ACTIVE.id, shownStatus: 'active' })],
+        ["the admin's own login", () => ({ accountId: ADMIN.id, shownStatus: 'active' })],
+        ['an id nobody has', () => ({ accountId: id(8), shownStatus: 'active' })],
+        ['neither id nor status', () => ({})],
+        ['no id', () => ({ shownStatus: 'active' })],
+        ['an empty id', () => ({ accountId: '', shownStatus: 'active' })],
+        ['an id that is not a UUID', () => ({ accountId: "x' OR 1=1", shownStatus: 'active' })],
+        ['an id with a null byte', () => ({ accountId: `${ids.shown}\0`, shownStatus: 'active' })],
+        ['no status', () => ({ accountId: ids.shown })],
+        [
+          'a status the card has no button for',
+          () => ({ accountId: ids.shown, shownStatus: 'none' }),
+        ],
+        ['a made-up status', () => ({ accountId: ids.shown, shownStatus: 'constructor' })],
+        ['the other status', () => ({ accountId: ids.shown, shownStatus: 'pending' })],
+      ] as [string, () => Record<string, string>][])('%s', async (_, fields) => {
+        const before = await ourUsers();
+        const page = await post(employerPage, { intent: 'revoke', ...fields() });
+        expectRefused(page);
+        expect(card(page)).toContain(`Signed in as <strong>${A}</strong>`);
+        expect(await ourUsers()).toEqual(before);
+        for (const level of logs) expect(level.mock.calls).toEqual([]);
+      });
+    });
   });
 });
