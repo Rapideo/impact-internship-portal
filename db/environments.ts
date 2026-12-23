@@ -18,8 +18,10 @@ const LOCAL_HOSTS = ['localhost', '127.0.0.1', 'host.docker.internal'];
 
 /** For scripts that may run anywhere we know, such as migrations. */
 export const KNOWN_TARGETS: DatabaseTarget[] = ['local', 'staging', 'production'];
-/** For the seeds that write made-up data. */
-export const SEED_TARGETS: DatabaseTarget[] = ['local', 'staging'];
+/** For the base seed, which wipes what is there first: staging holds what testers entered. */
+export const SEED_TARGETS: DatabaseTarget[] = ['local'];
+/** For the demo seed, which only adds. */
+export const DEMO_SEED_TARGETS: DatabaseTarget[] = ['local', 'staging'];
 
 // One plain host. `pg` and postgres-js each read unusual URLs in their own way (several
 // hosts, `#`, a second `@`), so those do not match rather than being interpreted here.

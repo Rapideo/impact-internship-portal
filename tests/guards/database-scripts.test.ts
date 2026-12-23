@@ -53,13 +53,12 @@ async function run(load: () => Promise<unknown>, args: string[] = []) {
   await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1));
 }
 
-const SEED: DatabaseTarget[] = ['local', 'staging'];
 const KNOWN: DatabaseTarget[] = ['local', 'staging', 'production'];
 
 describe('database scripts check their target before connecting', () => {
   it.each([
-    ['db:seed', () => import('../../db/seed'), SEED],
-    ['db:seed:demo', () => import('../../db/seed-demo'), SEED],
+    ['db:seed', () => import('../../db/seed'), ['local']],
+    ['db:seed:demo', () => import('../../db/seed-demo'), ['local', 'staging']],
     ['db:seed-prod', () => import('../../db/seed-prod'), ['production']],
     ['db:apply-policies', () => import('../../db/apply-policies'), KNOWN],
   ])('%s', async (_, load, allowed) => {

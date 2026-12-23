@@ -140,7 +140,7 @@ export default function ProgramInfoSettings() {
       toast.show({
         kind: 'danger',
         label: 'NOT RESEEDED',
-        message: 'Nothing was changed. Only a local or staging database can be reseeded.',
+        message: 'Nothing was changed. Only a local database can be reseeded.',
       });
     if (reseed === 'failed')
       toast.show({
@@ -297,8 +297,8 @@ export default function ProgramInfoSettings() {
                 Wipes every row in the public schema and re-seeds the dev fixtures (employers,
                 cohorts, roles, interns, phases, participation factors, question sets, program
                 info). Equivalent to running <code>npm run db:seed</code>. Only available in
-                non-production environments; it refuses any database that is not local or staging.
-                Accounts, and the employers they belong to, are kept.
+                non-production environments; it refuses any database that is not local. Accounts,
+                and the employers they belong to, are kept.
               </>
             }
           >

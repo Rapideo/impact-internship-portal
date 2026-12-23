@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   assertTarget,
   databaseTarget,
+  DEMO_SEED_TARGETS,
   KNOWN_TARGETS,
   SEED_TARGETS,
   type DatabaseTarget,
@@ -103,8 +104,9 @@ describe('assertTarget', () => {
     expect(refusal(LOCAL, ['production'])).toMatch(/^DATABASE_URL .*local.*only.*production/s);
   });
 
-  it('seeding allows local and staging, never production', () => {
-    expect(SEED_TARGETS).toEqual(['local', 'staging']);
+  it('only the additive demo seed runs on staging, and neither seed on production', () => {
+    expect(SEED_TARGETS).toEqual(['local']);
+    expect(DEMO_SEED_TARGETS).toEqual(['local', 'staging']);
     expect(KNOWN_TARGETS).toEqual(['local', 'staging', 'production']);
   });
 

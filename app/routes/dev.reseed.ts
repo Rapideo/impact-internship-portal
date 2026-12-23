@@ -4,7 +4,7 @@
 // Kept off production three ways: `app/routes.ts` does not register the route in a
 // production build, the handlers below answer 404 in one, and the button is not shown.
 // Whatever the build, both this route and the script refuse any database that
-// `assertTarget` does not recognise as local or staging.
+// `assertTarget` does not recognise as local.
 
 import { redirect, type ActionFunctionArgs } from 'react-router';
 import { spawn } from 'node:child_process';

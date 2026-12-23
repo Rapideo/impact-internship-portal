@@ -19,11 +19,11 @@ config();
 
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
-import { assertTarget, SEED_TARGETS } from './environments';
+import { assertTarget, DEMO_SEED_TARGETS } from './environments';
 import * as schema from './schema';
 
 const databaseUrl = process.env.DATABASE_URL;
-assertTarget(databaseUrl, SEED_TARGETS);
+assertTarget(databaseUrl, DEMO_SEED_TARGETS);
 
 /* ─── ID helpers ─────────────────────────────────────────────────────
  *

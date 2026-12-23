@@ -4,6 +4,19 @@ import { EventEmitter } from 'node:events';
 const spawn = vi.hoisted(() => vi.fn());
 vi.mock('node:child_process', () => ({ spawn, default: { spawn } }));
 
+// The real check, with a made-up staging database that it knows.
+vi.mock('../../db/environments', async (original) => {
+  const real = await original<typeof import('../../db/environments')>();
+  return {
+    ...real,
+    assertTarget: (url: string, allowed: string[]) => {
+      const staging = url.includes('staging.example.invalid');
+      if (!staging) return real.assertTarget(url, allowed as never);
+      if (!allowed.includes('staging')) throw new Error('refused staging');
+    },
+  };
+});
+
 import { action } from '~/routes/dev.reseed';
 import * as guard from '~/lib/admin-guard.server';
 
@@ -58,8 +71,8 @@ describe('POST /dev/reseed', () => {
     expect(await reseed()).toBe(`${PAGE}?reseed=failed`);
   });
 
-  it('refuses any other database without starting anything', async () => {
-    vi.stubEnv('DATABASE_URL', 'postgresql://u:s3cret@db.example.invalid/x');
+  it.each(['db', 'staging'])('refuses any other database (%s), starting nothing', async (host) => {
+    vi.stubEnv('DATABASE_URL', `postgresql://u:s3cret@${host}.example.invalid/x`);
     expect(await reseed()).toBe(`${PAGE}?reseed=refused`);
     expect(spawn).not.toHaveBeenCalled();
   });
