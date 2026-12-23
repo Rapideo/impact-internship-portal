@@ -247,7 +247,7 @@ npm run dev                                  # http://localhost:5173; stop the d
 - **Settings → Users** (`/admin/settings/users`, `app/lib/users.server.ts`): create with a password or an invite, change role or employer, create a reset link, deactivate, reactivate, delete. Status is worked out from the account row.
 - **Delete is deactivate-first** (client punchlist 9.11 #5, decided 2026-09-14). Nobody can remove their own account. Deleting keeps the person's submissions and clears `submitted_by`.
 - **The last active admin cannot be deactivated or demoted.** `keepAnActiveAdmin` checks again under a lock, so two admins cannot remove each other at once.
-- **Cancel invite / Revoke access on an employer's page removes only the account shown** (Matt, 2026-12-23). The form carries that account's id and shown status, and the server refuses if either no longer matches. Other logins of the employer stay. Card and server both use `chooseAccount` in `invites.server.ts`.
+- **Cancel invite / Revoke access on an employer's page removes only the account shown** (Matt, 2026-12-23). The form carries that account's id and shown status (pending, active or deactivated), and the server refuses if either no longer matches. A deactivated login is shown only if there is no other; it has no Resend, but can be removed. Other logins of the employer stay. Card and server both use `chooseAccount` in `invites.server.ts`.
 
 ## SP4 (Assessment forms) — contracts to preserve
 

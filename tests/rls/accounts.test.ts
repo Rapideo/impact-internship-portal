@@ -312,15 +312,17 @@ describe('revokeEmployerAccess', () => {
     expect(await linksOf(pending)).toHaveLength(1);
   });
 
-  it('still removes an account deactivated since the page was opened', async () => {
+  it('refuses an account deactivated since the page was opened, until it is shown so', async () => {
     const pending = (await invite('pending')).userId;
     const active = await activeAccount('active', 'employer');
     for (const [userId, shown] of [
       [pending, 'pending'],
       [active, 'active'],
     ] as const) {
+      await expect(revoke(userId, 'deactivated')).rejects.toThrow(CHANGED);
       await deactivateAccount({ userId });
-      await revoke(userId, shown);
+      await expect(revoke(userId, shown)).rejects.toThrow(CHANGED);
+      await revoke(userId, 'deactivated');
     }
     expect(await ourUsers()).toEqual([]);
   });

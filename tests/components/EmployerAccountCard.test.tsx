@@ -6,7 +6,7 @@ import { EmployerAccountCard } from '~/components/admin/EmployerAccountCard';
 const accountId = 'aaaaaaaa-0000-4000-8000-000000000001';
 const accountEmail = 'made-up@example.com';
 
-function show(status: 'none' | 'pending' | 'active') {
+function show(status: 'none' | 'pending' | 'active' | 'deactivated') {
   const account =
     status === 'none' ? { accountId: null, accountEmail: null } : { accountId, accountEmail };
   const Stub = createRoutesStub([
@@ -36,6 +36,13 @@ describe('<EmployerAccountCard>', () => {
       open: 'Revoke access',
       title: 'Revoke this account?',
       body: `${accountEmail} will lose access immediately. You can re-invite later from this page.`,
+      confirm: 'Revoke Access',
+    },
+    {
+      status: 'deactivated',
+      open: 'Revoke access',
+      title: 'Revoke this account?',
+      body: `The login for ${accountEmail} will be deleted. You can re-invite later from this page.`,
       confirm: 'Revoke Access',
     },
   ] as const)(

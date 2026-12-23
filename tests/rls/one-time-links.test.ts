@@ -359,9 +359,18 @@ describe("the employer page's account card", () => {
     expect(page.html).not.toContain(B);
   });
 
-  it('with only deactivated accounts, still shows one but resends nothing', async () => {
-    await addAccounts({ email: A, deactivated: true }, { email: B, deactivated: true });
-    expect((await get(employerPage)).html).toContain(`Invited <strong>${B}</strong>`);
+  it.each([
+    ['invited', {}],
+    ['in use', { verified: true }],
+  ] as const)('says that the only login is deactivated (was %s)', async (_, was) => {
+    await addAccounts({ email: A, deactivated: true }, { email: B, deactivated: true, ...was });
+    const shown = card(await get(employerPage));
+    expect(shown).toContain('<span class="pill pill--neutral">Deactivated</span>');
+    expect(shown).toContain(
+      `<strong>${B}</strong> is deactivated. Reactivate it in Settings → Users.`,
+    );
+    expect(shown).not.toMatch(/value="(resend|invite)"|Invited|Signed in as|Cancel invite/);
+    expect(shown).toContain('Revoke access');
     const page = await post(employerPage, { intent: 'resend' });
     expect(alertIn(page)).toBe('No pending invite to resend for this employer.');
     expect(await ourLinks()).toEqual([]);
@@ -437,8 +446,12 @@ describe("the employer page's account card", () => {
       const form = await openForm();
       expect(form).toMatchObject({ intent: 'revoke', shownStatus: 'pending' });
       await addAccounts({ email: B, verified: true });
-      expect((await post(employerPage, form)).location).toBe(`${employerPage}?account=revoked`);
+      const { location } = await post(employerPage, form);
+      expect(location).toBe(`${employerPage}?account=cancelled`);
       expect(await employerLogins()).toEqual([B]);
+      const after = await get(location!);
+      expect(after.html).toContain('Invite cancelled.');
+      expect(after.html).not.toContain('Access revoked.');
     });
 
     it('refuses an invite accepted since, and shows it as active', async () => {
@@ -472,15 +485,34 @@ describe("the employer page's account card", () => {
     });
 
     it.each([
-      ['pending', { email: A, deactivated: true }],
-      ['active', { email: A, verified: true, deactivated: true }],
-    ] as const)('removes a deactivated account shown as %s', async (shownStatus, account) => {
+      ['invited', { email: A, deactivated: true }],
+      ['in use', { email: A, verified: true, deactivated: true }],
+    ] as const)('removes a deactivated account that was %s', async (_, account) => {
       await addAccounts(account);
       const form = await openForm();
-      expect(form).toMatchObject({ shownStatus });
+      expect(form).toMatchObject({ shownStatus: 'deactivated' });
       expect((await post(employerPage, form)).location).toBe(`${employerPage}?account=revoked`);
       expect(await employerLogins()).toEqual([]);
     });
+
+    it.each([
+      ['pending', { email: A }, new Date()],
+      ['active', { email: A, verified: true }, new Date()],
+      ['deactivated', { email: A, deactivated: true }, null],
+      ['deactivated', { email: A, verified: true, deactivated: true }, null],
+    ] as const)(
+      'refuses an account shown as %s if it was deactivated or reactivated since (%o)',
+      async (shownStatus, account, deactivatedAt) => {
+        const [a] = await addAccounts(account);
+        const form = await openForm();
+        expect(form).toMatchObject({ shownStatus });
+        await db.update(authUsers).set({ deactivatedAt }).where(eq(authUsers.id, a!));
+        const page = await post(employerPage, form);
+        expectRefused(page);
+        expect(revokeForm(page).shownStatus).not.toBe(shownStatus);
+        expect(await employerLogins()).toEqual([A]);
+      },
+    );
 
     // A status that is not checked must not pass for "pending", which is what it is here.
     it.each([
@@ -534,7 +566,8 @@ describe("the employer page's account card", () => {
           () => ({ accountId: ids.shown, shownStatus: 'none' }),
         ],
         ['a made-up status', () => ({ accountId: ids.shown, shownStatus: 'constructor' })],
-        ['the other status', () => ({ accountId: ids.shown, shownStatus: 'pending' })],
+        ['another status', () => ({ accountId: ids.shown, shownStatus: 'pending' })],
+        ['deactivated', () => ({ accountId: ids.shown, shownStatus: 'deactivated' })],
       ] as [string, () => Record<string, string>][])('%s', async (_, fields) => {
         const before = await ourUsers();
         const page = await post(employerPage, { intent: 'revoke', ...fields() });

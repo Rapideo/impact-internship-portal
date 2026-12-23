@@ -79,12 +79,10 @@ export async function action({ request, params }: Route.ActionArgs) {
       return invite.delivered === 'link' ? data({ link: invite }, { headers }) : done('resent');
     }
     if (intent === 'revoke') {
-      await revokeEmployerAccess({
-        employerId,
-        accountId: String(fd.get('accountId') ?? ''),
-        shownStatus: String(fd.get('shownStatus') ?? ''),
-      });
-      return done('revoked');
+      const shownStatus = String(fd.get('shownStatus') ?? '');
+      const accountId = String(fd.get('accountId') ?? '');
+      await revokeEmployerAccess({ employerId, accountId, shownStatus });
+      return done(shownStatus === 'pending' ? 'cancelled' : 'revoked');
     }
     return data({ error: `Unknown action: ${intent}` }, { headers });
   } catch (err) {
@@ -106,9 +104,11 @@ export default function EmployerDetail() {
       ? 'Invite sent.'
       : accountFlag === 'resent'
         ? 'Invite re-sent.'
-        : accountFlag === 'revoked'
-          ? 'Access revoked.'
-          : null;
+        : accountFlag === 'cancelled'
+          ? 'Invite cancelled.'
+          : accountFlag === 'revoked'
+            ? 'Access revoked.'
+            : null;
 
   useEffect(() => {
     if (search.get('created') === '1')

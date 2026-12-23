@@ -30,12 +30,14 @@ const STATUS_LABEL: Record<EmployerAccountStatus, string> = {
   none: 'No account',
   pending: 'Invite sent — awaiting accept',
   active: 'Active',
+  deactivated: 'Deactivated',
 };
 
 const STATUS_PILL_CLASS: Record<EmployerAccountStatus, string> = {
   none: 'pill pill--neutral',
   pending: 'pill pill--green',
   active: 'pill pill--cyan',
+  deactivated: 'pill pill--neutral',
 };
 
 export function EmployerAccountCard(props: EmployerAccountCardProps) {
@@ -48,7 +50,9 @@ export function EmployerAccountCard(props: EmployerAccountCardProps) {
   const revokeTitle = isPending ? 'Cancel this invite?' : 'Revoke this account?';
   const revokeBody = isPending
     ? `The invitation link for ${props.accountEmail} will stop working. You can re-invite later from this page.`
-    : `${props.accountEmail} will lose access immediately. You can re-invite later from this page.`;
+    : props.status === 'deactivated'
+      ? `The login for ${props.accountEmail} will be deleted. You can re-invite later from this page.`
+      : `${props.accountEmail} will lose access immediately. You can re-invite later from this page.`;
   const revokeButtonText = isPending ? 'Cancel Invite' : 'Revoke Access';
   // Says which account the admin was looking at, so that no other can be removed.
   const revokeForm = (
@@ -128,10 +132,19 @@ export function EmployerAccountCard(props: EmployerAccountCardProps) {
         </div>
       )}
 
-      {props.status === 'active' && (
+      {(props.status === 'active' || props.status === 'deactivated') && (
         <div>
           <p className="identity-card__meta">
-            Signed in as <strong>{props.accountEmail}</strong>.
+            {props.status === 'active' ? (
+              <>
+                Signed in as <strong>{props.accountEmail}</strong>.
+              </>
+            ) : (
+              <>
+                <strong>{props.accountEmail}</strong> is deactivated. Reactivate it in Settings →
+                Users.
+              </>
+            )}
           </p>
           <div className="identity-card__form-inline">
             <button type="button" className="btn btn--danger" onClick={() => setRevokeOpen(true)}>
