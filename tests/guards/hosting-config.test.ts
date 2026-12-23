@@ -2,7 +2,9 @@
 // header rules, or a rule and the app, set the same header (only that the app's Cache-Control
 // beats a rule's). So no page may depend on it: see the one-time link pages below.
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { readdirSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as entry from '~/entry.server';
 
@@ -98,6 +100,36 @@ describe('Node', () => {
     for (const file of ['root.tsx', ...routes.map((route) => `routes/${route}`)]) {
       expect(read(`app/${file}`), file).not.toMatch(/runtime: ['"]edge/);
     }
+  });
+});
+
+describe('the build', () => {
+  it('runs in CI, for the browser bundle check', () => {
+    const [, job] = /\n {2}lint-and-typecheck:\n([\s\S]*?)\n\n {2}\S/.exec(
+      read('.github/workflows/ci.yml').replaceAll('\r', ''),
+    )!;
+    expect(job).toMatch(/^\s+- run: npm run build$/m);
+  });
+
+  it.each([
+    ['none', []],
+    ['two', ['a', 'b']],
+  ])('is found by `npm start`, which says so if there are %s', (_name, folders) => {
+    const dir = mkdtempSync(join(tmpdir(), 'start-'));
+    for (const folder of folders) {
+      mkdirSync(join(dir, 'build/server', folder), { recursive: true });
+      writeFileSync(join(dir, 'build/server', folder, 'index.js'), '');
+    }
+    const options = { cwd: dir, encoding: 'utf8' } as const;
+    const { status, stderr } = spawnSync(
+      process.execPath,
+      [join(ROOT, 'scripts/start.mjs')],
+      options,
+    );
+    rmSync(dir, { recursive: true });
+    expect(status).toBe(1);
+    expect(stderr).toMatch(/npm run build/);
+    expect(stderr).not.toMatch(/\n\s+at /);
   });
 });
 

@@ -37,12 +37,12 @@ export default tseslint.config(
     },
     settings: { react: { version: 'detect' } },
   },
-  // Plain ESM modules under app/ — currently just instrument.server.mjs
-  // (Sentry server-side init that loads before the app). Needs Node globals
+  // Plain ESM modules: instrument.server.mjs (Sentry server-side init that
+  // loads before the app) and scripts/start.mjs. Needs Node globals
   // because it reads `process.env` directly without going through
   // env.server.ts.
   {
-    files: ['app/**/*.mjs'],
+    files: ['app/**/*.mjs', 'scripts/**/*.mjs'],
     languageOptions: {
       globals: { ...globals.node },
     },

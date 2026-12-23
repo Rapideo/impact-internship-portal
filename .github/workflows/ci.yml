@@ -56,6 +56,8 @@ jobs:
         run: npx react-router typegen
       - run: npm run lint
       - run: npm run typecheck
+      # Needs no variables. Also checks that no server code reaches the browser.
+      - run: npm run build
 
   test-unit:
     name: Vitest (unit)
