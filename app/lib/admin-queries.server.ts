@@ -135,6 +135,8 @@ export async function listInternsByCohort(db: Database, cohortId: string) {
 
 // ---------- Roles ----------
 
+// Drizzle leaves the table name out of a selected `${roles.id}`, and `id` alone would then be
+// the inner table's. `${roles}.id` keeps it.
 export async function listRolesForEmployerWithCohortCount(db: Database, employerId: string) {
   return db
     .select({
@@ -143,7 +145,7 @@ export async function listRolesForEmployerWithCohortCount(db: Database, employer
       label: roles.label,
       description: roles.description,
       cohortCount: sql<number>`COALESCE((
-        SELECT COUNT(*)::int FROM ${cohorts} WHERE ${cohorts.roleId} = ${roles.id}
+        SELECT COUNT(*)::int FROM ${cohorts} WHERE ${cohorts.roleId} = ${roles}.id
       ), 0)`.as('cohort_count'),
     })
     .from(roles)
@@ -165,7 +167,7 @@ export async function listCohortsUsingRole(db: Database, roleId: string) {
       endDate: cohorts.endDate,
       members: sql<number>`COALESCE((
         SELECT COUNT(*)::int FROM ${interns}
-        WHERE ${interns.cohortId} = ${cohorts.id} AND ${interns.deletedAt} IS NULL
+        WHERE ${interns.cohortId} = ${cohorts}.id AND ${interns.deletedAt} IS NULL
       ), 0)`.as('members'),
     })
     .from(cohorts)

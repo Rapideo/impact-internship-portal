@@ -254,6 +254,13 @@ describe("saving A's own data", () => {
     }
   });
 
+  it('lists how many cohorts use each role', async () => {
+    const { html } = await visit('/employer/roles', undefined, { cookie });
+    const rows = [...html.matchAll(/<tr[^>]*>.*?<\/tr>/gs)].map(([row]) => row);
+    expect(rows.find((row) => row.includes('In use'))).toContain('>01<');
+    expect(rows.find((row) => row.includes('Unused'))).toContain('>00<');
+  });
+
   it('saves the profile, but never its name or id', async () => {
     const page = await post('/employer/profile', {
       contactName: 'Made Up',

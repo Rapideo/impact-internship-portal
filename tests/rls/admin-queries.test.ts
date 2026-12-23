@@ -3,6 +3,7 @@ import {
   getAdminHomeKpis,
   listEmployersWithCohortCount,
   listCohortsForEmployer,
+  listCohortsUsingRole,
   listRolesForEmployerWithCohortCount,
   getEmployerOrNull,
   listInternsForListing,
@@ -78,6 +79,16 @@ describe('admin-queries', () => {
         label: expect.any(String),
         cohortCount: expect.any(Number),
       });
+    });
+
+    it('counts the cohorts of each role, and the interns of each of those cohorts', async () => {
+      const riverbend = '11111111-1111-1111-1111-111111111101';
+      const [inUse] = (await listCohortsForEmployer(db, riverbend)).filter((c) => c.members > 0);
+      const roleId = inUse!.roleId!;
+      const roles = await listRolesForEmployerWithCohortCount(db, riverbend);
+      const using = await listCohortsUsingRole(db, roleId);
+      expect(roles.find((r) => r.id === roleId)!.cohortCount).toBe(using.length);
+      expect(using.find((c) => c.id === inUse!.id)!.members).toBe(inUse!.members);
     });
   });
 

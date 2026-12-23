@@ -37,6 +37,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   if (!auth?.employerId) {
     throw redirect('/login', { headers });
   }
+  // `${roles}.id`, not `${roles.id}`: see listRolesForEmployerWithCohortCount.
   // Roles + a per-role cohorts-using count (gives users an in-context hint
   // before they try to delete; ON DELETE RESTRICT on cohorts.role_id +
   // interns.role_id means an in-use role can't be deleted).
@@ -47,11 +48,11 @@ export async function loader({ request }: Route.LoaderArgs) {
       description: roles.description,
       cohortsUsing: sql<number>`COALESCE((
         SELECT COUNT(*)::int FROM ${cohorts}
-        WHERE ${cohorts.roleId} = ${roles.id}
+        WHERE ${cohorts.roleId} = ${roles}.id
       ), 0)`.as('cohorts_using'),
       internsUsing: sql<number>`COALESCE((
         SELECT COUNT(*)::int FROM ${interns}
-        WHERE ${interns.roleId} = ${roles.id} AND ${interns.deletedAt} IS NULL
+        WHERE ${interns.roleId} = ${roles}.id AND ${interns.deletedAt} IS NULL
       ), 0)`.as('interns_using'),
     })
     .from(roles)
