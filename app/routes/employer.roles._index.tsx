@@ -20,7 +20,7 @@ import { eq, sql } from 'drizzle-orm';
 import type { Route } from './+types/employer.roles._index';
 import { getAuthContext } from '~/lib/auth.server';
 import { db } from '~/lib/db.server';
-import { cohorts, interns, roles } from '../../db/schema';
+import { cohorts, roles } from '../../db/schema';
 import { PageHead } from '~/components/PageHead';
 import { TableFilter } from '~/components/TableFilter';
 import { NameInitial } from '~/components/tables/NameInitial';
@@ -50,10 +50,6 @@ export async function loader({ request }: Route.LoaderArgs) {
         SELECT COUNT(*)::int FROM ${cohorts}
         WHERE ${cohorts.roleId} = ${roles}.id
       ), 0)`.as('cohorts_using'),
-      internsUsing: sql<number>`COALESCE((
-        SELECT COUNT(*)::int FROM ${interns}
-        WHERE ${interns.roleId} = ${roles}.id AND ${interns.deletedAt} IS NULL
-      ), 0)`.as('interns_using'),
     })
     .from(roles)
     .where(eq(roles.employerId, auth.employerId))
