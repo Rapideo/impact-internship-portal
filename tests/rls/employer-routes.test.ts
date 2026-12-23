@@ -26,6 +26,7 @@ vi.stubEnv('APP_URL', 'http://localhost:5173');
 import { loadQuestionSet, stitchedCompetencyQuestions } from '~/lib/question-engine.server';
 import { answerAll } from './answers';
 import { alertIn, cookieFrom, visit, type Page } from './app-handler';
+import { overlapping } from './overlapping';
 
 const PASSWORD = 'Made-Up-Passw0rd';
 const id = (suffix: string) => `adadadad-0000-4000-8000-0000000000${suffix}`;
@@ -241,6 +242,31 @@ describe("saving A's own data", () => {
       expect(rows[0]).toMatchObject({ phase: null, submittedBy: A.user });
       expect(rows[0]!.answers).toEqual(JSON.parse(form.answers));
     }
+  });
+
+  it('two first exit surveys sent at once become one, and the later one counts', async () => {
+    const { path } = write('exit survey');
+    const [early, late] = [await survey('early'), await survey('late')];
+    const row = { internId: A.intern, type: 'exit-employer-survey' as const };
+    const reply = await overlapping(
+      (tx) =>
+        tx.insert(assessmentSubmissions).values({ ...row, answers: JSON.parse(early.answers) }),
+      () => post(path(A), late),
+    );
+    saved(reply, `/employer/interns/${A.intern}?submitted=exit-survey`);
+    const rows = await submissionsOf('exit-employer-survey');
+    expect(rows).toMatchObject([{ submittedBy: A.user, answers: JSON.parse(late.answers) }]);
+  });
+
+  it('several exit surveys sent at once leave one, with no error page', async () => {
+    const { path } = write('exit survey');
+    const forms = await Promise.all(['one', 'two', 'three'].map(survey));
+    for (const page of await Promise.all(forms.map((form) => post(path(A), form)))) {
+      saved(page, `/employer/interns/${A.intern}?submitted=exit-survey`);
+    }
+    const rows = await submissionsOf('exit-employer-survey');
+    expect(rows).toHaveLength(1);
+    expect(forms.map((form) => JSON.parse(form.answers))).toContainEqual(rows[0]!.answers);
   });
 
   it('links each submission on the intern record to a page that opens', async () => {

@@ -425,6 +425,9 @@ unset SRC DST
   `SOURCE_CA_FILE=<path>` in front of the command, next to the URLs. Do not switch the check off.
 - It refuses while any `PG...` variable is set. Unset the ones it names.
 - "The target is not empty" on production has no override, on purpose. Find out what is there.
+- **"Interns with more than one live exit survey"** stops the copy, dry run included. The new database allows one live exit survey per
+  intern. Show Matt which ones they are, and let him choose which to keep. Mark the others as deleted (`deleted_at`) in the old
+  database, with his approval for that write, then start the copy again.
 - Not copied: sessions, unused links, and attempt counters. Everyone signs in again. Send pending invites again.
 - The output counts the accounts with a password but an unconfirmed email. They need a new link.
 - The script has only run against local databases so far. The first dry run is the first real test.

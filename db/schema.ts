@@ -414,6 +414,11 @@ export const assessmentSubmissions = pgTable(
       .where(
         sql`type IN ('personal-goals', 'midpoint-reflection', 'participant-feedback') AND deleted_at IS NULL`,
       ),
+    // Unlike those, an exit survey can be saved again: whoever loses the race to insert the first
+    // one updates it instead.
+    uniqueExitSurvey: uniqueIndex('submissions_one_exit_survey_per_intern')
+      .on(t.internId)
+      .where(sql`type = 'exit-employer-survey' AND deleted_at IS NULL`),
     phaseRequiredForCompetency: check(
       'submissions_phase_required',
       sql`(type = 'competency' AND phase IS NOT NULL) OR (type <> 'competency' AND phase IS NULL)`,

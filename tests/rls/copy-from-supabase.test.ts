@@ -132,7 +132,7 @@ async function fillSource() {
     (${submission(2)}, 'personal-goals', ${intern(1)}, null, null, '{}', now(), ${TIME}::text::timestamptz),
     (${submission(3)}, 'competency', ${intern(1)}, ${user(2)}, 'Mid', '[]', now(), null),
     (${submission(4)}, 'exit-employer-survey', ${intern(1)}, ${user(1)}, null, '"x"', now(), null),
-    (${submission(5)}, 'exit-employer-survey', ${intern(1)}, ${user(6)}, null, '1', now(), null),
+    (${submission(5)}, 'exit-employer-survey', ${intern(1)}, ${user(6)}, null, '1', now(), now()),
     (${submission(6)}, 'exit-employer-survey', ${intern(2)}, ${user(6)}, null, '1', now(), null)`;
   await source`INSERT INTO public.identity_attempts VALUES (${id('0009', 1)}, '192.0.2.1', now())`;
 }
@@ -296,7 +296,6 @@ describe('db:copy', { timeout: 30_000 }, () => {
     const [entry] = await target`SELECT notes FROM public.intern_entry_assessment
                                  WHERE intern_id = ${intern(1)}`;
     expect(entry!.notes).toBe(AWKWARD);
-    expect(output.join('\n')).toContain('more than one live exit survey: 1.');
     expect(output.join('\n')).toMatch(/public\.assessment_submissions +6 +pass/);
   });
 
@@ -378,6 +377,21 @@ describe('db:copy', { timeout: 30_000 }, () => {
     const onTarget = statements.filter(({ database }) => database === NAMES.target);
     expect(onTarget[0]!.text).toContain('READ ONLY');
   });
+
+  it.each([true, false])(
+    'stops first if an intern has two live exit surveys (apply: %s)',
+    async (apply) => {
+      await source`UPDATE public.assessment_submissions SET deleted_at = null
+                   WHERE id = ${submission(5)}`;
+      before = await sourceContents();
+      await expectRefusal(
+        'Interns with more than one live exit survey: 1. The new database allows one each. ' +
+          'Nothing was written.',
+        { apply },
+      );
+      expect(statements.some(({ database }) => database === NAMES.target)).toBe(false);
+    },
+  );
 
   it('leaves the target empty if it fails midway', async () => {
     await withTrigger(

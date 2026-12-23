@@ -75,6 +75,37 @@ describe('assessment-submissions helpers', () => {
     expect((row?.answers as Record<string, unknown>)['ees-outcome']).toBe('completed');
   });
 
+  it('several first exit surveys at once become one', async () => {
+    const save = (n: number) =>
+      insertOrUpdateSubmissionAsAdmin({
+        internId: ESKENAZI_INTERN,
+        type: 'exit-employer-survey',
+        answers: { 'ees-outcome': `${n}` },
+        submittedBy: null,
+      });
+    const ids = await Promise.all([1, 2, 3, 4].map(save));
+    expect(new Set(ids).size).toBe(1);
+    expect(await getSubmission(ids[0]!)).toBeTruthy();
+  });
+
+  it('the database refuses a second live exit survey, and allows one after a deleted one', async () => {
+    const sql = postgres(process.env.DATABASE_POOL_URL!, { max: 1, prepare: false });
+    const add = (deleted: Date | null) =>
+      sql`INSERT INTO public.assessment_submissions (intern_id, type, answers, deleted_at)
+          VALUES (${ESKENAZI_INTERN}, 'exit-employer-survey', '{}', ${deleted})`;
+    try {
+      await add(new Date());
+      await add(new Date());
+      await add(null);
+      await expect(add(null)).rejects.toMatchObject({
+        code: '23505',
+        constraint_name: 'submissions_one_exit_survey_per_intern',
+      });
+    } finally {
+      await sql.end();
+    }
+  });
+
   it('admin can insert multiple competency submissions per intern per phase', async () => {
     const id1 = await insertOrUpdateSubmissionAsAdmin({
       internId: ESKENAZI_INTERN,

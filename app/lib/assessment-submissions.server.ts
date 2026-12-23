@@ -86,11 +86,28 @@ export async function insertAnonymousSubmission(input: {
 }
 
 /**
- * Admin-side insert-or-update via the regular (RLS-scoped) `db` client.
+ * Runs `save`, which must update the intern's exit survey or insert the first one. If someone
+ * else inserted it in between, the unique index refuses this insert, and running `save` again
+ * updates theirs. So the later one counts, and nobody sees an error.
+ */
+export async function savingExitSurvey<T>(save: () => Promise<T>): Promise<T> {
+  try {
+    return await save();
+  } catch (err) {
+    const pg = pgError(err);
+    if (pg?.code !== '23505' || pg.constraint !== 'submissions_one_exit_survey_per_intern') {
+      throw err;
+    }
+    return save();
+  }
+}
+
+/**
+ * Admin-side insert-or-update. Uses `db`, which bypasses RLS: the route must have checked that
+ * this is an admin.
  * - For `type='competency'`: always inserts a new row (multiple per phase
  *   allowed per PRD §7.4).
- * - For `type='exit-employer-survey'`: upsert by (intern_id, type) — admin
- *   can re-save without creating duplicates.
+ * - For `type='exit-employer-survey'`: an intern has one, so it is updated if it exists.
  *
  * The action handler is responsible for setting `submittedBy` to the
  * current admin user's id when available (null otherwise).
@@ -102,10 +119,14 @@ export async function insertOrUpdateSubmissionAsAdmin(input: {
   answers: SerializedAnswers;
   submittedBy: string | null;
 }): Promise<string> {
-  if (input.type === 'exit-employer-survey') {
-    const existing = await db
-      .select({ id: assessmentSubmissions.id })
-      .from(assessmentSubmissions)
+  if (input.type === 'competency') return insertAsAdmin(input);
+  return savingExitSurvey(async () => {
+    const [updated] = await db
+      .update(assessmentSubmissions)
+      .set({
+        answers: input.answers as Record<string, unknown>,
+        submittedBy: input.submittedBy,
+      })
       .where(
         and(
           eq(assessmentSubmissions.internId, input.internId),
@@ -113,19 +134,14 @@ export async function insertOrUpdateSubmissionAsAdmin(input: {
           isNull(assessmentSubmissions.deletedAt),
         ),
       )
-      .limit(1);
-    const existingRow = existing[0];
-    if (existingRow) {
-      await db
-        .update(assessmentSubmissions)
-        .set({
-          answers: input.answers as Record<string, unknown>,
-          submittedBy: input.submittedBy,
-        })
-        .where(eq(assessmentSubmissions.id, existingRow.id));
-      return existingRow.id;
-    }
-  }
+      .returning({ id: assessmentSubmissions.id });
+    return updated?.id ?? insertAsAdmin(input);
+  });
+}
+
+async function insertAsAdmin(
+  input: Parameters<typeof insertOrUpdateSubmissionAsAdmin>[0],
+): Promise<string> {
   const rows = await db
     .insert(assessmentSubmissions)
     .values({

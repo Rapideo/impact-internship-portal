@@ -217,7 +217,13 @@ async function readSource(query: Query) {
        WHERE type = 'exit-employer-survey' AND deleted_at IS NULL
        GROUP BY intern_id HAVING count(*) > 1) AS repeated`,
   );
-  return { accounts, rows, repeatedExitSurveys: repeated! };
+  if (repeated !== '0') {
+    throw new CopyError(
+      `Interns with more than one live exit survey: ${repeated}. The new database allows one each. ` +
+        'Nothing was written.',
+    );
+  }
+  return { accounts, rows };
 }
 
 /* ---------------------------------------------------------------- target */
@@ -301,11 +307,7 @@ export async function copyData(request: CopyRequest): Promise<void> {
   const { environment, apply, replace, log } = request;
   refuseReplacingProduction(environment, replace);
 
-  const { accounts, rows, repeatedExitSurveys } = await readOnly(
-    'source',
-    request.source,
-    readSource,
-  );
+  const { accounts, rows } = await readOnly('source', request.source, readSource);
 
   const line = (name: string, ...cells: unknown[]) =>
     log(`  ${name.padEnd(38)}${cells.map((cell) => String(cell).padStart(8)).join('')}`);
@@ -335,7 +337,6 @@ export async function copyData(request: CopyRequest): Promise<void> {
       'Accounts with a password but an unconfirmed email, which need a new link: ' +
         `${accounts.unconfirmed}.`,
     );
-    log(`Interns with more than one live exit survey: ${repeatedExitSurveys}.`);
     if (accounts.unusableEmails) {
       log(`Accounts whose address the sign-in page does not accept: ${accounts.unusableEmails}.`);
     }

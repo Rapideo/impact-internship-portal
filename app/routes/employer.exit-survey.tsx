@@ -23,7 +23,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { data, Link, redirect, useActionData, useLoaderData, useSearchParams } from 'react-router';
 import type { Route } from './+types/employer.exit-survey';
 import { getAuthContext } from '~/lib/auth.server';
-import { db } from '~/lib/db.server';
+import { db, type Tx } from '~/lib/db.server';
 import {
   getCohortOrNull,
   getEmployerOrNull,
@@ -37,7 +37,7 @@ import type { SerializedAnswers } from '~/lib/question-types';
 import { requireWritten, withUserDb, writeFailure } from '~/lib/user-db.server';
 import { UUID_RE } from '~/lib/validation';
 import { assessmentSubmissions } from '../../db/schema';
-import { getOneShotSubmission } from '~/lib/assessment-submissions.server';
+import { getOneShotSubmission, savingExitSurvey } from '~/lib/assessment-submissions.server';
 import { AssessmentForm } from '~/components/forms/AssessmentForm';
 import { PageHead } from '~/components/PageHead';
 import { MetaStrip } from '~/components/MetaStrip';
@@ -130,7 +130,7 @@ export async function action({ request }: Route.ActionArgs) {
 
   const saved = { answers: answers as Record<string, unknown>, submittedBy: auth.userId };
   try {
-    await withUserDb(auth, async (tx) => {
+    const save = async (tx: Tx) => {
       const updated = await tx
         .update(assessmentSubmissions)
         .set(saved)
@@ -150,7 +150,8 @@ export async function action({ request }: Route.ActionArgs) {
           .values({ internId, type: 'exit-employer-survey', ...saved })
           .returning({ id: assessmentSubmissions.id }),
       );
-    });
+    };
+    await savingExitSurvey(() => withUserDb(auth, save));
   } catch (err) {
     const { status, message } = writeFailure('saving an exit survey', err);
     return data({ errors: { __form: message } }, { status, headers });

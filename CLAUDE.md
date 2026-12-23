@@ -196,7 +196,7 @@ npm run dev                                  # http://localhost:5173; stop the d
 
 ### Database
 
-- Schema: `db/schema.ts`. Tables are in `public`, except the login tables, which are in `auth`. Migrations start from one baseline, `db/migrations/0000_baseline.sql`; the Supabase-era ones are in git history.
+- Schema: `db/schema.ts`. Tables are in `public`, except the login tables, which are in `auth`. Migrations start from one baseline, `db/migrations/0000_baseline.sql`; the Supabase-era ones are in git history. Never edit the baseline: add a migration.
 - `db/policies/*.sql` holds the roles, helper functions and RLS policies, applied in name order by `db:apply-policies`. Safe to run again: every `CREATE POLICY` follows a `DROP POLICY IF EXISTS`. A new public table needs `ENABLE ROW LEVEL SECURITY` in `0001_enable_rls.sql`, and its policies.
 - `0000_roles_and_helpers.sql` creates `anon`, `authenticated` and `service_role`, and `auth.jwt()` / `auth.uid()`, which read the claims that `withUserDb` sets. The names come from Supabase; nothing else does. These roles have no access to the login tables, and `anon` and `authenticated` none to the attempt tables.
 - **The app's own login bypasses RLS.** `db` and `dbService` both connect that way, today with the same URL, so the difference between them is a convention (#77). A plain `db` query is limited only by its own `WHERE`. RLS applies only inside `withUserDb`.
@@ -271,6 +271,8 @@ Three intern self-assessments are uniquely scoped per `(intern_id, type)` by a p
 2. **Action-side race catch**: the action catches `AssessmentAlreadySubmittedError` (translated from PG `23505` through `pgError`) and redirects to `/intern/confirmation?type=…&already=1`.
 
 Adding a new one-shot type requires updating both layers AND the DB partial index together.
+
+An intern also has at most one live **exit survey**, but it can be saved again (partial unique index `submissions_one_exit_survey_per_intern`). The employer and admin forms both save through `savingExitSurvey`: if two people send the first one at once, the later one updates the earlier.
 
 ### Querystring validation
 

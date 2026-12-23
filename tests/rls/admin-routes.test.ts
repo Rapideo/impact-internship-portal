@@ -24,6 +24,7 @@ vi.stubEnv('APP_URL', 'http://localhost:5173');
 
 import { loadQuestionSet, stitchedCompetencyQuestions } from '~/lib/question-engine.server';
 import { answerAll } from './answers';
+import { overlapping } from './overlapping';
 import { cookieFrom, visit } from './app-handler';
 
 const PASSWORD = 'Made-Up-Passw0rd';
@@ -172,5 +173,25 @@ describe('forms record the admin who submitted them', () => {
     const page = await visit(path, { answers: JSON.stringify(answerAll(questions)) }, { cookie });
     expect(page.location).toBe('/admin/assessments?submitted=exit-survey');
     expect(await submitter('exit-employer-survey')).toBe(ADMIN.id);
+  });
+
+  it('exit survey, sent at the same moment as another first one: the later one counts', async () => {
+    const { questions } = (await loadQuestionSet('exit-employer-survey'))!;
+    const path = `/admin/assessments/exit-employer-survey?internId=${INTERN}`;
+    const answers = answerAll(questions, 'late');
+    const page = await overlapping(
+      (tx) =>
+        tx
+          .insert(assessmentSubmissions)
+          .values({ internId: INTERN, type: 'exit-employer-survey', answers: { early: true } }),
+      () => visit(path, { answers: JSON.stringify(answers) }, { cookie }),
+    );
+    expect(page.location).toBe('/admin/assessments?submitted=exit-survey');
+    expect(await submitter('exit-employer-survey')).toBe(ADMIN.id); // and there is only one
+    const [row] = await db
+      .select()
+      .from(assessmentSubmissions)
+      .where(eq(assessmentSubmissions.internId, INTERN));
+    expect(row!.answers).toEqual(answers);
   });
 });
