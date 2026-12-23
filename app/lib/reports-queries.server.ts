@@ -2,9 +2,8 @@
 // Scope-aware aggregation queries for the reports dashboard. Each function
 // takes a Drizzle `db` and a ReportsScope, and translates the scope into a
 // WHERE predicate over the interns table. Follows the employer-scope.server.ts
-// pattern: the service-role connection bypasses RLS, so the CALLER (admin
-// guard / employer layout) is the trust boundary — the scope passed in here is
-// already verified. (#77 hardening applies as it does to employer-scope.)
+// pattern: `db` bypasses RLS, so the CALLER (admin guard / employer layout) is
+// the trust boundary — the scope passed in here is already verified.
 
 import { and, asc, count, desc, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import type { DB } from './db.server';

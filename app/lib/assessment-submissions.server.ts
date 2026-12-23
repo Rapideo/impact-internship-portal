@@ -30,8 +30,8 @@ export class AssessmentAlreadySubmittedError extends Error {
 }
 
 /**
- * Insert via the service-role client (bypasses RLS). Used by anonymous intern
- * self-assessment submissions where the actor has no JWT.
+ * Insert via `dbService` (bypasses RLS). Used by anonymous intern
+ * self-assessment submissions, where nobody is signed in.
  *
  * Identity revalidation is the caller's responsibility (action handler should
  * call `getCurrentInternIdentity()` first and confirm the result matches the
@@ -167,9 +167,8 @@ export async function getSubmission(id: string) {
 }
 
 export async function getOneShotSubmission(internId: string, type: SubmissionType) {
-  // Service-role client: this is called from the intern public flow with only
-  // an HMAC-signed identity cookie and no session, so RLS-bound queries would
-  // return zero rows once Task #77 splits the URLs. See Task #76.
+  // `dbService`, because interns have only a signed identity cookie and no session. Today `db`
+  // could read this too, but not once it has a login of its own that RLS applies to.
   const rows = await dbService
     .select()
     .from(assessmentSubmissions)

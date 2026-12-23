@@ -1,8 +1,7 @@
 // Admin Competency edit route (SP4 Phase D, Task 22).
 //
 // UPDATEs an existing competency submission in place (phase + answers).
-// Uses the regular RLS-scoped `db` client because the `admin_all_submissions`
-// policy in db/policies/0002_admin_all.sql grants FOR ALL to admin JWTs.
+// Uses `db`, which bypasses RLS, so `requireAdmin` is what keeps others out.
 
 import { useEffect } from 'react';
 import { eq } from 'drizzle-orm';

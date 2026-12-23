@@ -1,10 +1,8 @@
 // Reserve-then-count guard: a parallel burst from ONE IP must not get more than
 // THROTTLE_MAX_FAILURES attempts through. Uses Playwright's request fixture (no
 // browser) with a pinned x-forwarded-for distinct from intern-throttle.spec.ts.
-// Locally the dev server's single service-role connection serialises the burst,
-// so this mostly guards the accounting (every response is either a miss or a
-// refusal, and misses ≤ 10); in production the same invariant holds under real
-// concurrency because the count includes each request's own reserved row.
+// It holds under real concurrency because the count includes each request's own
+// reserved row, so every response is either a miss or a refusal, and misses ≤ 10.
 import { test, expect } from '@playwright/test';
 import { clearFailedInternIds } from './support';
 

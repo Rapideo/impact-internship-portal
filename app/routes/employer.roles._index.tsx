@@ -1,8 +1,8 @@
 // Employer roles index (SP5 Phase J).
 //
 // Lists the roles owned by the signed-in employer. The loader filters by
-// employerId — defense-in-depth alongside the `employer_own_roles` RLS
-// policy. Read-only here: create / edit / delete happen on dedicated
+// employerId, and nothing else limits them: `db` bypasses RLS.
+// Read-only here: create / edit / delete happen on dedicated
 // routes.
 //
 // SP7 Phase G rebuild: uppercase display title, NameInitial chip in the Label

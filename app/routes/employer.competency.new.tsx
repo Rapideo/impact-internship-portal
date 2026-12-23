@@ -12,7 +12,7 @@
 //
 // Note: `~/lib/admin-queries.server` is misnamed; the helpers it exports are
 // plain read helpers (no admin assertions) and are appropriate for the
-// employer side too. They run via the service-role `db` client — that is
+// employer side too. They use `db`, which bypasses RLS — that is
 // fine here because we've already scope-checked the intern.
 
 import { useEffect } from 'react';

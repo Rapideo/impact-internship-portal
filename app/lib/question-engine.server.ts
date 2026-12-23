@@ -17,10 +17,9 @@ import type {
  * into the strongly-typed `QuestionSet` / `Question` shapes consumed by the
  * renderer (Phase B) and editor (Phase D-F).
  *
- * RLS (sub-project 1) restricts SELECT on `question_sets` / `questions` to
- * authenticated roles; writes are admin-only. Callers must validate the
- * auth context at the route boundary — these functions don't enforce auth
- * themselves.
+ * These functions use `db`, which bypasses RLS, and don't check who is asking.
+ * Callers must validate the auth context at the route boundary; writes are for
+ * admins only.
  *
  * Public surface (route loaders/actions, editor components, tests):
  *   Read:
@@ -178,9 +177,8 @@ function validateInput(input: SaveQuestionSetInput): void {
  * from 1; (c) updates `last_edited_at` in the same atomic step. The questions
  * FK has `ON DELETE CASCADE` from `question_sets`, so no orphan rows.
  *
- * Callers must enforce admin auth before calling this — RLS will reject the
- * write if the request doesn't carry an admin role JWT, but the route guard
- * gives a friendlier error.
+ * Callers must check that this is an admin before calling this. Nothing else
+ * does: `db` bypasses RLS.
  */
 export async function saveQuestionSet(input: SaveQuestionSetInput): Promise<QuestionSet> {
   validateInput(input);

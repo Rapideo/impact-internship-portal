@@ -22,10 +22,9 @@ test.afterAll(() => clearFailedInternIds(IP));
 // is not a safe way to detect that THIS attempt's round trip finished: if
 // the assertion happens to already be satisfied by the PREVIOUS attempt's
 // still-on-screen text, Playwright resolves it immediately and the test
-// races ahead of the server. With a single-connection service-role pool
-// (`db.service.server.ts`'s `max: 1`) handling `identity_attempts` writes,
-// racing ahead means the eleventh request's throttle check can run before
-// all ten prior failures have actually committed, undercounting them.
+// races ahead of the server. Then the eleventh request's throttle check can
+// run before all ten prior failures are in `identity_attempts`, undercounting
+// them.
 // Pairing the click with its own POST response closes that gap.
 async function confirmAttempt(page: Page, internCode: string): Promise<void> {
   await page.getByLabel(/^Employer$/i).selectOption({ label: EMPLOYER });
