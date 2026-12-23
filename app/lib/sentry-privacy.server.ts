@@ -80,6 +80,15 @@ const internalReports: Integration = {
   },
 };
 
+/** Prints an error. One can break even that, by how it says it should be shown. */
+function print(...args: unknown[]): void {
+  try {
+    console.error(...args);
+  } catch {
+    console.error('An error could not be printed.');
+  }
+}
+
 /**
  * In place of the SDK's two integrations for errors nobody caught, which print them in full and
  * fail on one they cannot read. As there, an uncaught exception ends the process once it is
@@ -96,23 +105,32 @@ const uncaughtErrors: Integration = {
     };
 
     let stopping = false;
-    const onException = (err: unknown) => {
-      report(err, 'auto.node.onuncaughtexception', 'fatal');
-      const others = process
-        .listeners('uncaughtException')
-        .filter((l) => l !== onException && l.name !== 'domainUncaughtExceptionClear');
-      if (others.length) return;
-      console.error(safeError(err));
-      if (stopping) return;
-      stopping = true;
-      const stop = () => process.exit(1);
-      void Sentry.close(2000).then(stop, stop);
-    };
+    // Marked as the SDK marks its own, so that a second `Sentry.init` in the process does not
+    // take this for someone else's listener, and the other way round.
+    const onException = Object.assign(
+      (err: unknown) => {
+        report(err, 'auto.node.onuncaughtexception', 'fatal');
+        const others = process
+          .listeners('uncaughtException')
+          .filter(
+            (l) =>
+              !(l as { _errorHandler?: boolean })._errorHandler &&
+              l.name !== 'domainUncaughtExceptionClear',
+          );
+        if (others.length) return;
+        print(safeError(err));
+        if (stopping) return;
+        stopping = true;
+        const stop = () => process.exit(1);
+        void Sentry.close(2000).then(stop, stop);
+      },
+      { _errorHandler: true },
+    );
     process.on('uncaughtException', onException);
 
     process.on('unhandledRejection', (reason) => {
       if (safeError(reason).name === 'AbortError') return; // the SDK leaves these out too
-      console.error('Unhandled rejection:', safeError(reason));
+      print('Unhandled rejection:', safeError(reason));
       report(reason, 'auto.node.onunhandledrejection', 'error');
     });
   },

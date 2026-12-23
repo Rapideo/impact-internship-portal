@@ -162,4 +162,32 @@ describe('safeError', () => {
     expect(safe.message).toBe('outer');
     expect((safe.cause as Error).message).toBe('[unreadable error]');
   });
+
+  // Without a limit these run for ever, or for minutes, so the counting ends them.
+  it('ends when each `cause` is a new error', () => {
+    let reads = 0;
+    const endless = (): Error =>
+      Object.defineProperty(new Error('x'), 'cause', {
+        get() {
+          if (++reads > 10_000) throw new Error('read too often');
+          return endless();
+        },
+      });
+    expect(safeError(endless()).message).toBe('x');
+    expect(reads).toBeLessThan(5000);
+  }, 5000);
+
+  it('copies only so many errors from one that lists itself many times', () => {
+    let reads = 0;
+    const err = queryError();
+    const errors = Array<Error>(30).fill(err);
+    Object.defineProperty(err, 'errors', {
+      get() {
+        if (++reads > 5000) throw new Error('read too often');
+        return errors;
+      },
+    });
+    expect(printed(safeError(err))).not.toContain(SAVED);
+    expect(reads).toBeLessThan(500);
+  }, 5000);
 });

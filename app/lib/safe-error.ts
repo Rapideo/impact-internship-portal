@@ -11,6 +11,8 @@ import { pgError } from './pg-error';
 
 /** Bounds a copy, so a `cause` chain that loops still ends. */
 const MAX_DEPTH = 5;
+/** Bounds it again, as each error can list any number of others, itself included. */
+const MAX_COPIES = 100;
 /** Bounds the search. An error with more than this attached is copied without its extras. */
 const MAX_VALUES = 2000;
 
@@ -62,13 +64,14 @@ function findSavedValues(root: unknown): Clean | null {
         }
         if (typeof original === 'string' && original) replacements.set(original, message);
       }
+      // Before adding any more: a getter can return a new error every time.
+      if (seen.size > MAX_VALUES) continue;
       if (value instanceof Error) {
         const { name, stack, cause } = value;
         if ([name, value.message, stack].some((text) => typeof text !== 'string')) found = true;
         seen.add(cause);
         seen.add((value as { errors?: unknown }).errors);
       }
-      if (seen.size > MAX_VALUES) continue;
       // Not getters: printing does not run them, and they may do anything.
       for (const key of Reflect.ownKeys(value)) {
         seen.add(Reflect.getOwnPropertyDescriptor(value, key)?.value);
@@ -107,20 +110,30 @@ function describe(value: unknown): string {
   return `Thrown value of type ${typeof type === 'string' ? type : 'object'}`;
 }
 
-/** A new error, because the original's other properties can hold the values too. */
-function copy(value: unknown, clean: Clean, depth: number): Error | undefined {
-  if (depth === MAX_DEPTH) return undefined;
+/**
+ * A new error, because the original's other properties can hold the values too. `budget` is
+ * shared by everything copied for one error.
+ */
+function copy(
+  value: unknown,
+  clean: Clean,
+  depth = 0,
+  budget = { left: MAX_COPIES },
+): Error | undefined {
+  if (depth === MAX_DEPTH || budget.left === 0) return undefined;
+  budget.left--;
   try {
     const own = typeof value === 'object' && value !== null ? databaseMessage(value) : null;
     if (!(value instanceof Error)) return named(new Error(own ?? describe(value)), 'Error', '');
 
     const { cause, errors } = value as { cause?: unknown; errors?: unknown };
-    const safeCause = cause === undefined ? undefined : copy(cause, clean, depth + 1);
+    const safeCause = cause === undefined ? undefined : copy(cause, clean, depth + 1, budget);
     const safe = new Error(own ?? clean(value.message), safeCause && { cause: safeCause });
     const name = value.name === 'Error' ? value.constructor.name : value.name;
     named(safe, clean(name), clean(stackFrames(value)));
     if (!Array.isArray(errors)) return safe;
-    return Object.assign(safe, { errors: errors.map((e: unknown) => copy(e, clean, depth + 1)) });
+    const listed: unknown[] = errors.slice(0, budget.left);
+    return Object.assign(safe, { errors: listed.map((e) => copy(e, clean, depth + 1, budget)) });
   } catch {
     return unreadable();
   }
@@ -133,9 +146,9 @@ function copy(value: unknown, clean: Clean, depth: number): Error | undefined {
  */
 export function safeError(err: unknown): Error {
   try {
-    if (!(err instanceof Error)) return copy(err, String, 0) ?? unreadable();
+    if (!(err instanceof Error)) return copy(err, String) ?? unreadable();
     const clean = findSavedValues(err);
-    return clean ? (copy(err, clean, 0) ?? unreadable()) : err;
+    return clean ? (copy(err, clean) ?? unreadable()) : err;
   } catch {
     return unreadable();
   }

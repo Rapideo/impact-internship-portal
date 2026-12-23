@@ -246,25 +246,38 @@ describe('an error nobody caught', () => {
       timeout: 60_000,
     });
 
-  it.each(['exception', 'two', 'unreadable'])(
+  it.each([
+    ['exception', '23505'],
+    ['two', '23505'],
+    ['started twice', '23505'],
+    ['unreadable', '[unreadable error]'],
+    ['unprintable', 'could not be printed'],
+  ])(
     'stops the process after reporting: %s',
-    (kind) => {
+    (kind, printed) => {
       const { status, stdout, stderr } = run(kind);
       expect(status, stderr).toBe(1);
       expectNoSecrets(stdout + stderr);
       expect(stdout).toContain('"level":"fatal"');
-      expect(stderr).toContain(kind === 'unreadable' ? '[unreadable error]' : '23505');
+      expect(stderr).toContain(printed);
     },
     90_000,
   );
 
-  it('is logged and reported, and the process goes on, for a rejection', () => {
-    const { status, stdout, stderr } = run('rejection');
-    expect(status, stderr).toBe(0);
-    expectNoSecrets(stdout + stderr);
-    expect(stdout).toContain('Postgres error 23505');
-    expect(stderr).toContain('23505');
-  }, 90_000);
+  it.each([
+    ['rejection', 'Postgres error 23505', '23505'],
+    ['unprintable rejection', 'auto.node.onunhandledrejection', 'could not be printed'],
+  ])(
+    'is logged and reported, and the process goes on: %s',
+    (kind, reported, printed) => {
+      const { status, stdout, stderr } = run(kind);
+      expect(status, stderr).toBe(0);
+      expectNoSecrets(stdout + stderr);
+      expect(stdout).toContain(reported);
+      expect(stderr).toContain(printed);
+    },
+    90_000,
+  );
 });
 
 describe('what reaches Sentry', () => {
