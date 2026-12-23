@@ -4,9 +4,8 @@
 // Owns two employers, each with a cohort, role and intern, and removes them afterwards.
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
 import { eq, inArray, sql } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/node-postgres';
-import pg from 'pg';
 import * as schema from '../../db/schema';
+import { openDatabase } from '~/lib/db-pool.server';
 import { db, type DB, type Tx } from '~/lib/db.server';
 import { pgError } from '~/lib/pg-error';
 import {
@@ -243,18 +242,12 @@ async function identity(on: Pick<Tx, 'execute'>) {
 
 describe('withUserDb: one pooled connection', () => {
   // One connection, so every call and every check afterwards uses the same one.
-  let pool: pg.Pool;
   let single: DB;
 
   beforeAll(() => {
-    pool = new pg.Pool({
-      connectionString: process.env.DATABASE_POOL_URL,
-      max: 1,
-      connectionTimeoutMillis: 5000,
-    });
-    single = drizzle(pool, { schema });
+    single = openDatabase(process.env.DATABASE_POOL_URL!, 'test', 1);
   });
-  afterAll(() => pool.end());
+  afterAll(() => single.$client.end());
 
   it('leaves no claims or role behind on the pooled connection', async () => {
     const before = await identity(single);

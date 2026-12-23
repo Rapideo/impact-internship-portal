@@ -1,9 +1,5 @@
-import { attachDatabasePool } from '@vercel/functions';
-import { drizzle } from 'drizzle-orm/node-postgres';
-import pg from 'pg';
-import * as schema from '../../db/schema';
+import { openDatabase } from './db-pool.server';
 import { env } from './env.server';
-import { safeError } from './safe-error';
 
 /**
  * Service-role Drizzle client. Bypasses RLS by connecting as a Postgres
@@ -23,16 +19,8 @@ import { safeError } from './safe-error';
  * `tests/rls/assessment-submissions.test.ts` covers the contract (anon denied,
  * service role inserts).
  */
-const pool = new pg.Pool({
-  connectionString: env.DATABASE_SERVICE_URL ?? env.DATABASE_POOL_URL,
-  max: 5,
-  idleTimeoutMillis: 5000,
-  connectionTimeoutMillis: 10000,
-});
-
-// See `db.server.ts` for why the pool needs both of these.
-pool.on('error', (err) => console.error('[db.service] idle connection error', safeError(err)));
-attachDatabasePool(pool);
-
-export const dbService = drizzle(pool, { schema });
+export const dbService = openDatabase(
+  env.DATABASE_SERVICE_URL ?? env.DATABASE_POOL_URL,
+  'db.service',
+);
 export type DBService = typeof dbService;
