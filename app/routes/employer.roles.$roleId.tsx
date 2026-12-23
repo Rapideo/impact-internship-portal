@@ -1,17 +1,15 @@
 // Employer role detail / edit / delete (SP5 Phase J).
 //
-// All writes go through the authenticated supabase client so the
-// `employer_own_roles` RLS policy is enforced. The loader filters by
-// employerId so cross-tenant roleIds 404 here (defense-in-depth beside
-// RLS).
+// All writes run in `withUserDb`, so the `employer_own_roles` RLS policy
+// is enforced. The loader filters by employerId, so another employer's
+// roleId is a 404.
 //
 // Delete semantics: `cohorts.role_id` and `interns.role_id` both use
-// ON DELETE RESTRICT (migration 0002_role_fk_restrict.sql), so attempting
-// to delete a role that still has cohort or intern references raises
-// Postgres error 23503 (foreign_key_violation). We catch that as a last
-// resort, but also do a pre-flight check in the loader — if any cohort or
-// intern still references the role, the Delete button is disabled and an
-// inline note explains why.
+// ON DELETE RESTRICT, so the database refuses to delete a role that still
+// has cohort or intern references. We catch that as a last resort, but also
+// do a pre-flight check in the loader — if any cohort or intern still
+// references the role, the Delete button is disabled and an inline note
+// explains why.
 //
 // SP7 Phase G rebuild: MetaStrip in PageHead surfaces usage counts (cohorts
 // + interns currently assigned). "Cohorts Using This Role" sub-table renders
@@ -35,8 +33,10 @@ import {
 } from 'react-router';
 import { and, eq } from 'drizzle-orm';
 import type { Route } from './+types/employer.roles.$roleId';
-import { createSupabaseServerClient, getAuthContext } from '~/lib/auth.server';
+import { getAuthContext } from '~/lib/auth.server';
 import { db } from '~/lib/db.server';
+import { pgError } from '~/lib/pg-error';
+import { requireWritten, withUserDb, writeFailure } from '~/lib/user-db.server';
 import { listCohortsUsingRole } from '~/lib/admin-queries.server';
 import { interns, roles } from '../../db/schema';
 import {
@@ -67,7 +67,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   }
   const roleId = params.roleId;
   if (!roleId || !UUID_RE.test(roleId)) {
-    throw new Response('Bad Request', { status: 400 });
+    throw new Response('Bad Request', { status: 400, headers });
   }
   const rows = await db
     .select()
@@ -75,7 +75,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     .where(and(eq(roles.id, roleId), eq(roles.employerId, auth.employerId)))
     .limit(1);
   const [role] = rows;
-  if (!role) throw new Response('Not Found', { status: 404 });
+  if (!role) throw new Response('Not Found', { status: 404, headers });
 
   // Pre-flight: count cohorts + non-deleted interns currently referencing
   // this role. Surfaced in the MetaStrip + gates the Delete button.
@@ -97,26 +97,32 @@ export async function action({ request, params }: Route.ActionArgs) {
   }
   const roleId = params.roleId;
   if (!roleId || !UUID_RE.test(roleId)) {
-    throw new Response('Bad Request', { status: 400 });
+    throw new Response('Bad Request', { status: 400, headers });
   }
 
   const fd = await request.formData();
   const intent = String(fd.get('intent') ?? 'save');
-  const supabase = createSupabaseServerClient(request, headers);
 
   if (intent === 'delete') {
-    const { error } = await supabase.from('roles').delete().eq('id', roleId);
-    if (error) {
-      // cohorts.role_id and interns.role_id use ON DELETE RESTRICT
-      // (migration 0002_role_fk_restrict.sql). When a referencing row
-      // exists, the DB raises 23503 and we tell the user to reassign first.
-      const friendly =
-        error.code === '23503'
-          ? "This role can't be deleted because it's currently assigned to one or more cohorts or interns. Reassign or remove them first, then try again."
-          : `Delete failed: ${error.message}`;
+    try {
+      await withUserDb(auth, async (tx) =>
+        requireWritten(
+          await tx.delete(roles).where(eq(roles.id, roleId)).returning({ id: roles.id }),
+        ),
+      );
+    } catch (err) {
+      // Still referenced: 23001 on Postgres 18, 23503 before it.
+      const inUse = ['23001', '23503'].includes(pgError(err)?.code ?? '');
+      const { status, message } = inUse
+        ? {
+            status: 400,
+            message:
+              "This role can't be deleted because it's currently assigned to one or more cohorts or interns. Reassign or remove them first, then try again.",
+          }
+        : writeFailure('deleting a role', err);
       return data(
-        { errors: [{ field: '_form', message: friendly }], values: null, saved: false as const },
-        { headers, status: 400 },
+        { errors: [{ field: '_form', message }], values: null, saved: false as const },
+        { headers, status },
       );
     }
     throw redirect('/employer/roles?deleted=1', { headers });
@@ -129,22 +135,21 @@ export async function action({ request, params }: Route.ActionArgs) {
   if (errors.length > 0) {
     return data({ errors, values, saved: false as const }, { headers, status: 400 });
   }
-  const { error } = await supabase
-    .from('roles')
-    .update({
-      label: values.label,
-      description: values.description,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', roleId);
-  if (error) {
+  try {
+    await withUserDb(auth, async (tx) =>
+      requireWritten(
+        await tx
+          .update(roles)
+          .set({ ...values, updatedAt: new Date() })
+          .where(eq(roles.id, roleId))
+          .returning({ id: roles.id }),
+      ),
+    );
+  } catch (err) {
+    const { status, message } = writeFailure('editing a role', err);
     return data(
-      {
-        errors: [{ field: '_form', message: `Save failed: ${error.message}` }],
-        values,
-        saved: false as const,
-      },
-      { headers, status: 500 },
+      { errors: [{ field: '_form', message }], values, saved: false as const },
+      { headers, status },
     );
   }
   return data({ errors: [], values, saved: true as const }, { headers });

@@ -8,9 +8,8 @@
 //     and action as defense-in-depth alongside the RLS policies
 //     `employer_write_submissions` (INSERT) and `employer_update_submissions`
 //     (UPDATE) on assessment_submissions.
-//   * Writes go through the authenticated supabase client (not the
-//     service-role `db`) so the RLS policies are exercised. The table is
-//     queried by its snake_case name with snake_case columns.
+//   * Writes run in `withUserDb`, so those policies decide, not `db`, which
+//     bypasses RLS.
 //   * Upsert-by-intern semantics: re-opening the form pre-fills the previous
 //     answers and saving updates the same row.
 //
@@ -20,9 +19,10 @@
 // fine here because we've already scope-checked the intern.
 
 import { useEffect } from 'react';
+import { and, eq, isNull } from 'drizzle-orm';
 import { data, Link, redirect, useActionData, useLoaderData, useSearchParams } from 'react-router';
 import type { Route } from './+types/employer.exit-survey';
-import { createSupabaseServerClient, getAuthContext } from '~/lib/auth.server';
+import { getAuthContext } from '~/lib/auth.server';
 import { db } from '~/lib/db.server';
 import {
   getCohortOrNull,
@@ -34,7 +34,9 @@ import { internInEmployerScope } from '~/lib/employer-scope.server';
 import { loadQuestionSet } from '~/lib/question-engine.server';
 import { validateAnswers } from '~/lib/question-engine';
 import type { SerializedAnswers } from '~/lib/question-types';
+import { requireWritten, withUserDb, writeFailure } from '~/lib/user-db.server';
 import { UUID_RE } from '~/lib/validation';
+import { assessmentSubmissions } from '../../db/schema';
 import { getOneShotSubmission } from '~/lib/assessment-submissions.server';
 import { AssessmentForm } from '~/components/forms/AssessmentForm';
 import { PageHead } from '~/components/PageHead';
@@ -126,38 +128,32 @@ export async function action({ request }: Route.ActionArgs) {
     return data({ errors: v.errors }, { status: 400, headers });
   }
 
-  const supabase = createSupabaseServerClient(request, headers);
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const submittedBy = user?.id ?? null;
-
-  // Upsert-by-intern: if a row already exists, UPDATE it; otherwise INSERT.
-  // Both paths go through the authenticated client so the corresponding RLS
-  // policies (`employer_write_submissions`, `employer_update_submissions`)
-  // are exercised. snake_case columns.
-  const existing = await getOneShotSubmission(internId, 'exit-employer-survey');
-  if (existing) {
-    const { error } = await supabase
-      .from('assessment_submissions')
-      .update({
-        answers: answers as Record<string, unknown>,
-        submitted_by: submittedBy,
-      })
-      .eq('id', existing.id);
-    if (error) {
-      return data({ errors: { __form: error.message } }, { status: 500, headers });
-    }
-  } else {
-    const { error } = await supabase.from('assessment_submissions').insert({
-      intern_id: internId,
-      type: 'exit-employer-survey',
-      answers: answers as Record<string, unknown>,
-      submitted_by: submittedBy,
+  const saved = { answers: answers as Record<string, unknown>, submittedBy: auth.userId };
+  try {
+    await withUserDb(auth, async (tx) => {
+      const updated = await tx
+        .update(assessmentSubmissions)
+        .set(saved)
+        .where(
+          and(
+            eq(assessmentSubmissions.internId, internId),
+            eq(assessmentSubmissions.type, 'exit-employer-survey'),
+            isNull(assessmentSubmissions.deletedAt),
+          ),
+        )
+        .returning({ id: assessmentSubmissions.id });
+      // None means there is no survey yet. If RLS hid one, it refuses this insert too.
+      if (updated.length > 0) return;
+      requireWritten(
+        await tx
+          .insert(assessmentSubmissions)
+          .values({ internId, type: 'exit-employer-survey', ...saved })
+          .returning({ id: assessmentSubmissions.id }),
+      );
     });
-    if (error) {
-      return data({ errors: { __form: error.message } }, { status: 500, headers });
-    }
+  } catch (err) {
+    const { status, message } = writeFailure('saving an exit survey', err);
+    return data({ errors: { __form: message } }, { status, headers });
   }
 
   // SP7 Phase G: hub-redirect-with-toast pattern — return to the intern

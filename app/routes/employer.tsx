@@ -11,10 +11,10 @@
 // admin shell pattern; eliminates double-container nesting flagged by the
 // visual-fidelity audit cross-cutting P1).
 
-import { Outlet, redirect, useLoaderData } from 'react-router';
+import { data, Outlet, redirect, useLoaderData } from 'react-router';
 import { eq } from 'drizzle-orm';
 import type { Route } from './+types/employer';
-import { createSupabaseServerClient, getAuthContext } from '~/lib/auth.server';
+import { getAuthContext } from '~/lib/auth.server';
 import { db } from '~/lib/db.server';
 import { employers } from '../../db/schema';
 import { EmployerNav } from '~/components/nav/EmployerNav';
@@ -35,9 +35,6 @@ export async function loader({ request }: Route.LoaderArgs) {
     throw redirect('/login?error=no-employer', { headers });
   }
 
-  const supabase = createSupabaseServerClient(request, headers);
-  const { data: userData } = await supabase.auth.getUser();
-
   const rows = await db
     .select({ id: employers.id, name: employers.name })
     .from(employers)
@@ -49,10 +46,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     throw redirect('/login?error=employer-missing', { headers });
   }
 
-  return {
-    employer,
-    userEmail: userData.user?.email ?? '(unknown)',
-  };
+  return data({ employer, userEmail: auth.email }, { headers });
 }
 
 export default function EmployerLayout() {

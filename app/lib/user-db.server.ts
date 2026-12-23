@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { AppRole } from './auth.server';
 import { db, type DB, type Tx } from './db.server';
+import { pgError } from './pg-error';
 
 /** The signed-in user a transaction runs as. Take it from the session, never from input. */
 export interface UserDbAuth {
@@ -62,4 +63,27 @@ export function requireWritten<R>(rows: R[]): R {
   const [row] = rows;
   if (row === undefined) throw new NothingWrittenError();
   return row;
+}
+
+/**
+ * What to tell someone whose `withUserDb` write failed. A row that is gone and one that
+ * belongs to somebody else get the same reply, so it never reveals that the other exists.
+ *
+ * Logs an unexpected failure by its code alone: database errors quote the values being saved.
+ */
+export function writeFailure(step: string, err: unknown): { status: 403 | 500; message: string } {
+  const code = pgError(err)?.code;
+  if (err instanceof NothingWrittenError || code === '42501') {
+    return {
+      status: 403,
+      message:
+        'Nothing was changed. This record may have been removed, or you may not have access to it.',
+    };
+  }
+  console.error(`[db] ${step} failed (${code ?? 'no database error code'})`);
+  return {
+    status: 500,
+    message:
+      'Something went wrong, so this may not have been saved. Reload the page to check, then try again.',
+  };
 }

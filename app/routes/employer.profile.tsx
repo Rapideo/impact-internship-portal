@@ -3,8 +3,8 @@
 // Self-service editor for the signed-in employer's own contact record. The
 // employer's *name* is locked — only the program admin can rename an
 // employer. Everything else (contact name / email / phone / notes) can be
-// edited here. Writes go through the authenticated supabase client so the
-// `employer_own_employer` RLS policy is the enforcement boundary.
+// edited here. The write runs in `withUserDb`, so the `employer_own_employer`
+// RLS policy is the enforcement boundary.
 //
 // SP7 Phase G rebuild: title set to "MY EMPLOYER." with employer name moved
 // into the MetaStrip (Contact / Email / Phone surfaced for visual parity with
@@ -27,9 +27,10 @@ import {
 } from 'react-router';
 import { eq } from 'drizzle-orm';
 import type { Route } from './+types/employer.profile';
-import { createSupabaseServerClient, getAuthContext } from '~/lib/auth.server';
+import { getAuthContext } from '~/lib/auth.server';
 import { db } from '~/lib/db.server';
 import { employers } from '../../db/schema';
+import { requireWritten, withUserDb, writeFailure } from '~/lib/user-db.server';
 import { errorsByField, optionalString, parseFormFields } from '~/lib/validation';
 import { PageHead } from '~/components/PageHead';
 import { MetaStrip } from '~/components/MetaStrip';
@@ -48,7 +49,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   }
   const rows = await db.select().from(employers).where(eq(employers.id, auth.employerId)).limit(1);
   const [employer] = rows;
-  if (!employer) throw new Response('Not Found', { status: 404 });
+  if (!employer) throw new Response('Not Found', { status: 404, headers });
   return data({ employer }, { headers });
 }
 
@@ -68,25 +69,22 @@ export async function action({ request }: Route.ActionArgs) {
   if (errors.length > 0) {
     return data({ errors, values, saved: false as const }, { headers, status: 400 });
   }
-  const supabase = createSupabaseServerClient(request, headers);
-  const { error } = await supabase
-    .from('employers')
-    .update({
-      contact_name: values.contactName,
-      contact_email: values.contactEmail,
-      phone: values.phone,
-      notes: values.notes,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', auth.employerId);
-  if (error) {
+  const { employerId } = auth;
+  try {
+    await withUserDb(auth, async (tx) =>
+      requireWritten(
+        await tx
+          .update(employers)
+          .set({ ...values, updatedAt: new Date() })
+          .where(eq(employers.id, employerId))
+          .returning({ id: employers.id }),
+      ),
+    );
+  } catch (err) {
+    const { status, message } = writeFailure('saving an employer profile', err);
     return data(
-      {
-        errors: [{ field: '_form', message: `Save failed: ${error.message}` }],
-        values,
-        saved: false as const,
-      },
-      { headers, status: 500 },
+      { errors: [{ field: '_form', message }], values, saved: false as const },
+      { headers, status },
     );
   }
   return data({ errors: [], values, saved: true as const }, { headers });

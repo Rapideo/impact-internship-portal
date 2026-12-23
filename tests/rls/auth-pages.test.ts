@@ -24,7 +24,7 @@ import { getAuthContext } from '~/lib/auth.server';
 import { getResend } from '~/lib/email.server';
 import { reserveLoginAttempt } from '~/lib/login-throttle.server';
 import { hashPassword, MAX_PASSWORD_JOBS } from '~/lib/password.server';
-import { handleRequest } from './app-handler';
+import { alertIn, cookieFrom, visit, type Page, type VisitOptions } from './app-handler';
 
 const PASSWORD = 'Made-Up-Passw0rd';
 const NEW_PASSWORD = 'Another-Made-Up-1';
@@ -84,45 +84,8 @@ afterEach(() => {
 });
 afterAll(removeFixtures);
 
-let nextIp = 1;
-interface Options {
-  cookie?: string;
-  ip?: string;
-  method?: string;
-  /** What a form POST claims to come from. Defaults to this site, as a browser sends. */
-  origin?: string;
-}
-/** Each request comes from its own address unless one is given. */
-async function visit(path: string, form?: Record<string, string>, options: Options = {}) {
-  const response = await handleRequest(
-    new Request(`http://localhost:5173${path}`, {
-      method: options.method ?? (form ? 'POST' : 'GET'),
-      headers: {
-        'x-vercel-forwarded-for': options.ip ?? `192.0.2.${nextIp++}`,
-        ...(options.cookie ? { cookie: options.cookie } : {}),
-        ...(form ? { origin: options.origin ?? 'http://localhost:5173' } : {}),
-      },
-      ...(form ? { body: new URLSearchParams(form) } : {}),
-    }),
-  );
-  return {
-    status: response.status,
-    headers: response.headers,
-    location: response.headers.get('Location'),
-    cookies: response.headers.getSetCookie(),
-    html: await response.text(),
-  };
-}
-type Page = Awaited<ReturnType<typeof visit>>;
-
-const alertIn = (page: Page) => /role="alert"[^>]*>([^<]*)</.exec(page.html)?.[1];
-const signInAs = (email: string, options?: Options) =>
+const signInAs = (email: string, options?: VisitOptions) =>
   visit('/login', { email, password: PASSWORD }, options);
-/** What the browser would send next. A later cookie of the same name replaces an earlier one. */
-const cookieFrom = (page: Page) =>
-  [...new Map(page.cookies.map((c) => c.split(';')[0]!.split('=') as [string, string]))]
-    .map((pair) => pair.join('='))
-    .join('; ');
 const whoIs = (cookie: string) =>
   getAuthContext(new Request('http://localhost:5173/', { headers: { cookie } }), new Headers());
 
@@ -208,7 +171,7 @@ describe.each([
   { path: '/auth/accept', kind: 'invite', user: INVITED },
 ] as const)('$path', ({ path, kind, user }) => {
   const url = (token: string) => `${path}?token=${token}`;
-  const submit = (token: string, options?: Options, confirm = NEW_PASSWORD) =>
+  const submit = (token: string, options?: VisitOptions, confirm = NEW_PASSWORD) =>
     visit(url(token), { token, password: NEW_PASSWORD, confirm }, options);
   const expectPrivate = (page: Page) => {
     expect(page.headers.get('Referrer-Policy')).toBe('strict-origin');
@@ -312,7 +275,7 @@ function failToDeleteSessions(secret: string) {
 }
 
 describe('/auth/reset', () => {
-  const reset = async (options?: Options) => {
+  const reset = async (options?: VisitOptions) => {
     const token = await newToken(EMPLOYER.id, 'reset');
     const form = { token, password: NEW_PASSWORD, confirm: NEW_PASSWORD };
     return visit(`/auth/reset?token=${token}`, form, options);
@@ -348,7 +311,7 @@ describe('/auth/reset', () => {
 });
 
 describe('/auth/accept', () => {
-  const accept = async (options?: Options, suffix = '') => {
+  const accept = async (options?: VisitOptions, suffix = '') => {
     const token = await newToken(INVITED.id, 'invite');
     const form = { token, password: NEW_PASSWORD, confirm: NEW_PASSWORD };
     return visit(`/auth/accept${suffix}?token=${token}`, form, options);
@@ -414,7 +377,7 @@ describe('/auth/forgot', () => {
   const NOT_CONFIGURED =
     'Password resets are handled by your program administrator. ' +
     'Contact them and they’ll send you a link to set a new password.';
-  const ask = (email: string, options?: Options) => visit('/auth/forgot', { email }, options);
+  const ask = (email: string, options?: VisitOptions) => visit('/auth/forgot', { email }, options);
 
   /** Turns email on, with a stand-in for the provider. Nothing is sent. */
   function configureEmail() {

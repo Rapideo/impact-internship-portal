@@ -3,15 +3,14 @@
 // Uses a querystring `?id=` rather than a path param (per plan), to keep the
 // edit URL distinct from the read-only viewer at `/employer/competency/$id`.
 //
-// UPDATE goes through the authenticated supabase client so the RLS policy
-// `employer_update_submissions` is exercised. We still check
-// `internInEmployerScope` in JS as defense-in-depth.
+// The UPDATE runs in `withUserDb`, so the RLS policy `employer_update_submissions`
+// decides what it may touch. `internInEmployerScope` is checked first as well.
 
 import { useEffect } from 'react';
 import { and, eq, isNull } from 'drizzle-orm';
 import { data, Link, redirect, useActionData, useLoaderData } from 'react-router';
 import type { Route } from './+types/employer.competency.edit';
-import { createSupabaseServerClient, getAuthContext } from '~/lib/auth.server';
+import { getAuthContext } from '~/lib/auth.server';
 import { db } from '~/lib/db.server';
 import { assessmentSubmissions } from '../../db/schema';
 import {
@@ -25,6 +24,7 @@ import { internInEmployerScope } from '~/lib/employer-scope.server';
 import { stitchedCompetencyQuestions } from '~/lib/question-engine.server';
 import { validateAnswers } from '~/lib/question-engine';
 import type { SerializedAnswers } from '~/lib/question-types';
+import { requireWritten, withUserDb, writeFailure } from '~/lib/user-db.server';
 import { UUID_RE } from '~/lib/validation';
 import { CompetencyAssessmentForm } from '~/components/forms/CompetencyAssessmentForm';
 import { PageHead } from '~/components/PageHead';
@@ -139,23 +139,28 @@ export async function action({ request }: Route.ActionArgs) {
     return data({ errors: v.errors }, { status: 400, headers });
   }
 
-  const supabase = createSupabaseServerClient(request, headers);
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const submittedBy = user?.id ?? null;
-
-  const { error } = await supabase
-    .from('assessment_submissions')
-    .update({
-      phase,
-      answers: answers as Record<string, unknown>,
-      submitted_by: submittedBy,
-    })
-    .eq('id', submission.id);
-
-  if (error) {
-    return data({ errors: { __form: error.message } }, { status: 500, headers });
+  try {
+    await withUserDb(auth, async (tx) =>
+      requireWritten(
+        await tx
+          .update(assessmentSubmissions)
+          .set({
+            phase,
+            answers: answers as Record<string, unknown>,
+            submittedBy: auth.userId,
+          })
+          .where(
+            and(
+              eq(assessmentSubmissions.id, submission.id),
+              isNull(assessmentSubmissions.deletedAt),
+            ),
+          )
+          .returning({ id: assessmentSubmissions.id }),
+      ),
+    );
+  } catch (err) {
+    const { status, message } = writeFailure('editing a competency assessment', err);
+    return data({ errors: { __form: message } }, { status, headers });
   }
 
   throw redirect(`/employer/interns/${submission.internId}?submitted=competency`, { headers });

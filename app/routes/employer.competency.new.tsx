@@ -7,9 +7,8 @@
 //   * `internInEmployerScope(internId, employerId)` is checked in both loader
 //     and action as defense-in-depth alongside the RLS policy
 //     `employer_write_submissions` on assessment_submissions.
-//   * INSERT goes through the authenticated supabase client (not the
-//     service-role `db`) so the RLS policy is exercised. The table is queried
-//     by its snake_case name with snake_case columns.
+//   * The INSERT runs in `withUserDb`, so that policy decides, not `db`,
+//     which bypasses RLS.
 //
 // Note: `~/lib/admin-queries.server` is misnamed; the helpers it exports are
 // plain read helpers (no admin assertions) and are appropriate for the
@@ -19,7 +18,7 @@
 import { useEffect } from 'react';
 import { data, Link, redirect, useActionData, useLoaderData } from 'react-router';
 import type { Route } from './+types/employer.competency.new';
-import { createSupabaseServerClient, getAuthContext } from '~/lib/auth.server';
+import { getAuthContext } from '~/lib/auth.server';
 import { db } from '~/lib/db.server';
 import {
   getCohortOrNull,
@@ -32,7 +31,9 @@ import { internInEmployerScope } from '~/lib/employer-scope.server';
 import { stitchedCompetencyQuestions } from '~/lib/question-engine.server';
 import { validateAnswers } from '~/lib/question-engine';
 import type { SerializedAnswers } from '~/lib/question-types';
+import { requireWritten, withUserDb, writeFailure } from '~/lib/user-db.server';
 import { UUID_RE } from '~/lib/validation';
+import { assessmentSubmissions } from '../../db/schema';
 import { CompetencyAssessmentForm } from '~/components/forms/CompetencyAssessmentForm';
 import { PageHead } from '~/components/PageHead';
 import { MetaStrip } from '~/components/MetaStrip';
@@ -133,31 +134,24 @@ export async function action({ request }: Route.ActionArgs) {
     return data({ errors: v.errors }, { status: 400, headers });
   }
 
-  const supabase = createSupabaseServerClient(request, headers);
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const submittedBy = user?.id ?? null;
-
-  // Insert via the authenticated supabase client so the RLS policy
-  // `employer_write_submissions` is exercised. snake_case columns.
-  const { data: inserted, error } = await supabase
-    .from('assessment_submissions')
-    .insert({
-      intern_id: internId,
-      type: 'competency',
-      phase,
-      answers: answers as Record<string, unknown>,
-      submitted_by: submittedBy,
-    })
-    .select('id')
-    .single();
-
-  if (error || !inserted) {
-    return data(
-      { errors: { __form: error?.message ?? 'Could not save submission.' } },
-      { status: 500, headers },
+  try {
+    await withUserDb(auth, async (tx) =>
+      requireWritten(
+        await tx
+          .insert(assessmentSubmissions)
+          .values({
+            internId,
+            type: 'competency',
+            phase,
+            answers: answers as Record<string, unknown>,
+            submittedBy: auth.userId,
+          })
+          .returning({ id: assessmentSubmissions.id }),
+      ),
     );
+  } catch (err) {
+    const { status, message } = writeFailure('adding a competency assessment', err);
+    return data({ errors: { __form: message } }, { status, headers });
   }
 
   throw redirect(`/employer/interns/${internId}?submitted=competency`, { headers });
