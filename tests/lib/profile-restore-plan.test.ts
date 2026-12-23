@@ -21,6 +21,12 @@ describe('planProfileRestore', () => {
     ]);
   });
 
+  it('keeps when each profile was created, also for a development account', () => {
+    const createdAt = '2026-05-13 10:00:00.123456+00';
+    const existing = [staff, devAdmin].map((row) => ({ ...row, createdAt }));
+    expect(planProfileRestore(existing, [devAdmin])).toEqual(existing);
+  });
+
   it('gives a development account without a profile its fixed role', () => {
     expect(planProfileRestore([], [devAdmin, devEmployer])).toEqual([devAdmin, devEmployer]);
   });

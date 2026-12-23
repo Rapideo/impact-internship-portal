@@ -9,17 +9,21 @@ export interface ProfileRow {
   userId: string;
   role: 'admin' | 'employer';
   employerId: string | null;
+  createdAt?: string;
 }
 
 /**
  * Every row that was there, except that the development accounts always get their fixed
- * role: `admin:create` makes every account an admin, so what they had may be wrong, and
- * they may have had no row at all.
+ * role and employer: `admin:create` makes every account an admin, so what they had may
+ * be wrong, and they may have had no row at all.
  */
 export function planProfileRestore(
   existing: ProfileRow[],
   developmentAccounts: ProfileRow[],
 ): ProfileRow[] {
-  const byUser = new Map([...existing, ...developmentAccounts].map((row) => [row.userId, row]));
+  const byUser = new Map(existing.map((row) => [row.userId, row]));
+  for (const row of developmentAccounts) {
+    byUser.set(row.userId, { ...byUser.get(row.userId), ...row });
+  }
   return [...byUser.values()];
 }

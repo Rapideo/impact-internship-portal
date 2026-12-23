@@ -88,10 +88,14 @@ export function ensureCluster(dir: string, create: (target: string) => void): vo
     if (!/^new-[0-9a-f]{16}$/.test(unfinished)) {
       throw new Error(`${MARKER_FILE} names a folder this script did not make. It was left alone.`);
     }
+    // Moved aside first: Windows refuses that while a program has a file open in the folder,
+    // and then nothing in it has been deleted yet.
+    const abandoned = join(dir, `${unfinished}-abandoned`);
     try {
-      rmSync(join(dir, unfinished), { recursive: true, force: true });
+      if (existsSync(join(dir, unfinished))) renameSync(join(dir, unfinished), abandoned);
+      rmSync(abandoned, { recursive: true, force: true });
     } catch (cause) {
-      // Its initdb can outlive the start that was interrupted.
+      // The interrupted start's initdb can outlive it, or that start may not be over.
       throw new Error('An earlier start is still finishing. Wait a minute, then try again.', {
         cause,
       });

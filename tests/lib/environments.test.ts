@@ -21,7 +21,6 @@ describe('databaseTarget', () => {
     'postgresql://u:p@localhost/x',
     'postgres://u:p@localhost:5432/x',
     'postgresql://localhost',
-    'postgresql://u:p@[::1]:5432/x',
     'postgresql://u:p@host.docker.internal:5432/x',
     'postgresql://u:a%40b,c@localhost/x?sslmode=disable&application_name=x',
   ])('%s is local', (url) => expect(target(url)).toBe('local'));
@@ -74,6 +73,8 @@ describe('databaseTarget', () => {
     'postgresql://u:s3cret@db.example.com,b@localhost/x',
     'postgresql://u:s3cret@localhost#,db.example.com/x',
     'postgresql://u:s3cret@localhost\\@db.example.com/x',
+    // Local, but postgres-js cannot connect to it.
+    'postgresql://u:s3cret@[::1]:5432/x',
     // No host: the driver falls back to PGHOST.
     'postgresql:///x',
     'postgresql://',

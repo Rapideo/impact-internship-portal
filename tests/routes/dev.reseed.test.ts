@@ -47,7 +47,9 @@ describe('POST /dev/reseed', () => {
     vi.stubEnv('DATABASE_URL', 'postgresql://u:p@127.0.0.1:5434/x');
     seedEnds(0);
     expect(await reseed()).toBe(`${PAGE}?reseed=done`);
-    expect(spawn).toHaveBeenCalledOnce();
+    expect(spawn.mock.calls).toEqual([
+      [process.execPath, ['--import', 'tsx', 'db/seed.ts'], expect.anything()],
+    ]);
   });
 
   it('says so when the seed fails', async () => {

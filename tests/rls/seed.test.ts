@@ -3,6 +3,7 @@
 //
 // Runs in a database of its own on the local server, created and dropped here.
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
+import { connect, createServer, type AddressInfo } from 'node:net';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
@@ -59,7 +60,8 @@ async function addAccount(
 /** Everything signing in depends on, one row per account. */
 const accounts = () => sql`
   SELECT u.email, u.email_verified AS verified, u.deactivated_at IS NOT NULL AS deactivated,
-         a.password, s.token, p.role, p.employer_id AS employer
+         a.password, s.token, p.role, p.employer_id AS employer,
+         p.created_at AS since
   FROM auth.users u
   LEFT JOIN auth.accounts a ON a.user_id = u.id
   LEFT JOIN auth.sessions s ON s.user_id = u.id
@@ -119,12 +121,77 @@ describe('db:seed', { timeout: 30_000 }, () => {
         AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$;
       CREATE TRIGGER refuse BEFORE INSERT ON public.profiles EXECUTE FUNCTION public.refuse()`);
     try {
-      await expect(seedDatabase(url.href)).rejects.toThrow();
+      await expect(seedDatabase(url.href)).rejects.toMatchObject({
+        cause: { message: 'refused' },
+      });
     } finally {
       await sql.unsafe('DROP FUNCTION public.refuse() CASCADE');
     }
     expect(await accounts()).toEqual(before);
     expect(await sql`SELECT 1 FROM public.employers WHERE id = ${OWN_EMPLOYER}`).toHaveLength(1);
+  });
+
+  it('changes nothing, and does not report success, if the connection drops midway', async () => {
+    await seedDatabase(url.href);
+    await addAccount(1, 'staff@example.com', { role: 'admin' });
+    await sql`INSERT INTO public.employers (id, name) VALUES (${OWN_EMPLOYER}, 'Added In The App')`;
+    const before = await accounts();
+    await sql.unsafe(`
+      CREATE FUNCTION public.hang_up() RETURNS trigger LANGUAGE plpgsql
+        AS $$ BEGIN PERFORM pg_terminate_backend(pg_backend_pid()); RETURN NULL; END $$;
+      CREATE TRIGGER hang_up AFTER INSERT ON public.cohorts EXECUTE FUNCTION public.hang_up()`);
+    vi.mocked(console.log).mockClear();
+    try {
+      await expect(seedDatabase(url.href)).rejects.toThrow();
+    } finally {
+      await sql.unsafe('DROP FUNCTION public.hang_up() CASCADE');
+    }
+    expect(console.log).not.toHaveBeenCalledWith('Seed complete.');
+    expect(await accounts()).toEqual(before);
+    expect(await sql`SELECT 1 FROM public.employers WHERE id = ${OWN_EMPLOYER}`).toHaveLength(1);
+  });
+
+  it('reports the first error even if the connection is then lost', async () => {
+    await seedDatabase(url.href);
+    await addAccount(1, 'staff@example.com', { role: 'admin' });
+    await sql.unsafe(`
+      CREATE FUNCTION public.refuse() RETURNS trigger LANGUAGE plpgsql
+        AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$;
+      CREATE TRIGGER refuse BEFORE INSERT ON public.profiles EXECUTE FUNCTION public.refuse()`);
+    // Passes everything on, and hangs up for good once the database has refused.
+    const ABORTED = Buffer.from('Z\0\0\0\x05E'); // ready, in a failed transaction
+    const proxy = createServer((near) => {
+      const far = connect(Number(url.port), url.hostname);
+      near.on('error', () => {}).pipe(far.on('error', () => {}));
+      far.on('data', (chunk) => {
+        if (!chunk.includes(ABORTED)) return near.write(chunk);
+        proxy.close();
+        near.end(chunk);
+        far.destroy();
+      });
+    });
+    await new Promise<void>((ready) => proxy.listen(0, '127.0.0.1', ready));
+    const viaProxy = new URL(url);
+    viaProxy.port = String((proxy.address() as AddressInfo).port);
+    try {
+      await expect(seedDatabase(viaProxy.href)).rejects.toMatchObject({
+        cause: { message: 'refused' },
+      });
+    } finally {
+      await sql.unsafe('DROP FUNCTION public.refuse() CASCADE');
+    }
+  });
+
+  it('gives up with a clear message when another connection holds the tables', async () => {
+    const holder = postgres(url.href, { max: 1 });
+    try {
+      await holder.begin(async (tx) => {
+        await tx`LOCK TABLE public.profiles IN ACCESS SHARE MODE`;
+        await expect(seedDatabase(url.href)).rejects.toThrow(/another connection.*nothing/is);
+      });
+    } finally {
+      await holder.end();
+    }
   });
 
   it('refuses a database it does not know, without connecting', async () => {

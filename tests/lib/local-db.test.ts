@@ -1,8 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
+  closeSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -118,6 +120,25 @@ describe('ensureCluster', () => {
     expect(readdirSync(root).sort()).toEqual(['data', 'data-of-someone-else', MARKER_FILE]);
     expect(readMarker(root)).toEqual({ password });
   });
+
+  // Only Windows refuses to move a folder with an open file in it, and this script is for Windows.
+  it.runIf(process.platform === 'win32')(
+    'deletes nothing while an earlier start is still writing its files',
+    () => {
+      claimFolder(root);
+      expect(() => ensureCluster(root, stopHalfway)).toThrow('interrupted');
+      const name = readMarker(root).unfinished!;
+      const open = openSync(join(root, name, 'being-written'), 'w');
+      try {
+        expect(() => ensureCluster(root, fill)).toThrow(/still finishing/);
+        expect(readdirSync(join(root, name)).sort()).toEqual(['PG_VERSION', 'being-written']);
+      } finally {
+        closeSync(open);
+      }
+      ensureCluster(root, fill);
+      expect(readdirSync(root).sort()).toEqual(['data', MARKER_FILE]);
+    },
+  );
 
   it('never deletes a folder outside its own, whatever the marker says', () => {
     const own = join(root, 'pg');

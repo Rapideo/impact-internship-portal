@@ -14,7 +14,7 @@ const NEON_ENDPOINTS = {
   production: [] as string[],
 };
 
-const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]', 'host.docker.internal'];
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', 'host.docker.internal'];
 
 /** For scripts that may run anywhere we know, such as migrations. */
 export const KNOWN_TARGETS: DatabaseTarget[] = ['local', 'staging', 'production'];
@@ -24,7 +24,7 @@ export const SEED_TARGETS: DatabaseTarget[] = ['local', 'staging'];
 // One plain host. `pg` and postgres-js each read unusual URLs in their own way (several
 // hosts, `#`, a second `@`), so those do not match rather than being interpreted here.
 const PLAIN_URL =
-  /^postgres(?:ql)?:\/\/(?:[^\s\\/?#@]*@)?([a-zA-Z0-9.-]+|\[::1\])(?::\d+)?(?:\/[^\s\\?#]*)?(?:\?([^\s\\#]*))?$/;
+  /^postgres(?:ql)?:\/\/(?:[^\s\\/?#@]*@)?([a-zA-Z0-9.-]+)(?::\d+)?(?:\/[^\s\\?#]*)?(?:\?([^\s\\#]*))?$/;
 
 // Others can change where a driver connects: `?host=` replaces the host.
 const HARMLESS_PARAMS = ['sslmode', 'channel_binding', 'application_name', 'connect_timeout'];
