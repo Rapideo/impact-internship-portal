@@ -2,7 +2,7 @@
 // another's data, and nothing may stay behind on a pooled connection.
 //
 // Owns two employers, each with a cohort, role and intern, and removes them afterwards.
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
@@ -14,6 +14,7 @@ import {
   requireWritten,
   withUserDb,
   withUserDbOn,
+  writeFailure,
 } from '~/lib/user-db.server';
 
 const { employers, roles, cohorts, interns, assessmentSubmissions } = schema;
@@ -198,6 +199,37 @@ describe('withUserDb: an error caught inside fn', () => {
     expect(await codeOf(call)).toBe('25P02');
     const [a] = await db.select().from(employers).where(eq(employers.id, A.employer));
     expect(a?.notes).toBeNull();
+  });
+});
+
+describe('writeFailure', () => {
+  // Postgres uses 42501 for all three. Only the first is about the row.
+  it.each([
+    [
+      'a row the policies refuse',
+      false,
+      (tx: Tx) => tx.insert(roles).values({ employerId: B.employer, label: 'made up' }),
+    ],
+    ['a missing grant', true, (tx: Tx) => tx.execute(sql`SELECT * FROM auth.users`)],
+    [
+      'a role switch that is not allowed',
+      true,
+      (tx: Tx) => tx.execute(sql`SET LOCAL SESSION AUTHORIZATION postgres`),
+    ],
+  ])('%s: same reply, logged: %s', async (_, isLogged, query) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const err = await asA(async (tx) => void (await query(tx))).catch((e: unknown) => e);
+      expect(pgError(err)?.code).toBe('42501');
+      expect(writeFailure('a made-up step', err)).toEqual({
+        status: 403,
+        message:
+          'Nothing was changed. This record may have been removed, or you may not have access to it.',
+      });
+      expect(log.mock.calls).toEqual(isLogged ? [['[db] a made-up step failed (42501)']] : []);
+    } finally {
+      log.mockRestore();
+    }
   });
 });
 

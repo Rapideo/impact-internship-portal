@@ -1,7 +1,7 @@
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { authUsers, profiles } from '../../db/schema';
 import { cancelLinks, type Delivery } from './account-links.server';
-import { AccountError } from './auth.server';
+import { AccountError, hideDetails } from './auth.server';
 import { db } from './db.server';
 import { inviteAccount, resendInvite } from './users.server';
 
@@ -18,30 +18,40 @@ export async function inviteEmployerUser(args: {
 
 /** Replace the link of this employer's most recent pending invite. */
 export async function resendEmployerInvite(args: { employerId: string }): Promise<Delivery> {
-  const [pending] = await db
-    .select({ userId: authUsers.id })
-    .from(profiles)
-    .innerJoin(authUsers, eq(authUsers.id, profiles.userId))
-    .where(and(eq(profiles.employerId, args.employerId), eq(authUsers.emailVerified, false)))
-    .orderBy(desc(authUsers.createdAt))
-    .limit(1);
+  const [pending] = await hideDetails('finding the invite', async () =>
+    db
+      .select({ userId: authUsers.id })
+      .from(profiles)
+      .innerJoin(authUsers, eq(authUsers.id, profiles.userId))
+      .where(
+        and(
+          eq(profiles.employerId, args.employerId),
+          eq(authUsers.emailVerified, false),
+          isNull(authUsers.deactivatedAt),
+        ),
+      )
+      .orderBy(desc(authUsers.createdAt))
+      .limit(1),
+  );
   if (!pending) throw new AccountError('No pending invite to resend for this employer.');
   return resendInvite(pending);
 }
 
 /** Delete every login tied to this employer, active or not. */
 export async function revokeEmployerAccess(args: { employerId: string }): Promise<void> {
-  await db.transaction(async (tx) => {
-    const ofEmployer = tx
-      .select({ userId: profiles.userId })
-      .from(profiles)
-      .where(eq(profiles.employerId, args.employerId));
-    const deleted = await tx
-      .delete(authUsers)
-      .where(inArray(authUsers.id, ofEmployer))
-      .returning({ id: authUsers.id });
-    for (const { id } of deleted) await cancelLinks(tx, id);
-  });
+  await hideDetails('revoking access', async () =>
+    db.transaction(async (tx) => {
+      const ofEmployer = tx
+        .select({ userId: profiles.userId })
+        .from(profiles)
+        .where(eq(profiles.employerId, args.employerId));
+      const deleted = await tx
+        .delete(authUsers)
+        .where(inArray(authUsers.id, ofEmployer))
+        .returning({ id: authUsers.id });
+      for (const { id } of deleted) await cancelLinks(tx, id);
+    }),
+  );
 }
 
 export async function employerAccountStatus(employerId: string): Promise<EmployerAccountStatus> {

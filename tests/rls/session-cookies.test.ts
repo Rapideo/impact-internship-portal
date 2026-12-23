@@ -164,6 +164,18 @@ describe.each(shells)('the $shell shell', ({ shell, layout, user }) => {
   });
 });
 
+// The session is extended, or its cookie cleared, before the sign-in page finds it cannot use it.
+it('the sign-in page, for someone whose account has lost its profile', async () => {
+  await db.delete(profiles).where(eq(profiles.userId, ADMIN.id));
+  try {
+    const page = await visit('/login', undefined, { cookie: cookies.admin });
+    expect(page.status).toBe(200);
+    expect(page.cookies.join()).toMatch(/session_token=[^;]+;.*Max-Age=6/i);
+  } finally {
+    await db.insert(profiles).values({ userId: ADMIN.id, role: 'admin' });
+  }
+});
+
 it('someone sent away from the wrong shell', async () => {
   const toEmployer = await visit('/admin', undefined, { cookie: cookies.employer });
   expect(toEmployer.location).toBe('/employer');

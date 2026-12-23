@@ -65,22 +65,28 @@ export function requireWritten<R>(rows: R[]): R {
   return row;
 }
 
+/** Raises 42501 for a row the policies refuse. A missing grant is 42501 too, from elsewhere. */
+const POLICY_CHECK = 'ExecWithCheckOptions';
+
 /**
  * What to tell someone whose `withUserDb` write failed. A row that is gone and one that
  * belongs to somebody else get the same reply, so it never reveals that the other exists.
  *
  * Logs an unexpected failure by its code alone: database errors quote the values being saved.
+ * That includes a 42501 that is not about the row, which means the database is set up wrongly.
  */
 export function writeFailure(step: string, err: unknown): { status: 403 | 500; message: string } {
-  const code = pgError(err)?.code;
-  if (err instanceof NothingWrittenError || code === '42501') {
+  const pg = pgError(err);
+  const code = pg?.code;
+  const refused = err instanceof NothingWrittenError || pg?.routine === POLICY_CHECK;
+  if (!refused) console.error(`[db] ${step} failed (${code ?? 'no database error code'})`);
+  if (refused || code === '42501') {
     return {
       status: 403,
       message:
         'Nothing was changed. This record may have been removed, or you may not have access to it.',
     };
   }
-  console.error(`[db] ${step} failed (${code ?? 'no database error code'})`);
   return {
     status: 500,
     message:

@@ -10,6 +10,8 @@ export interface PgError {
   code: string;
   /** Violated constraint or unique index name; empty when the error names none. */
   constraint: string;
+  /** The Postgres function that raised it. Tells apart errors that share a code. */
+  routine?: string;
 }
 
 /** Bounds the walk, so a `cause` chain that loops cannot hang a request. */
@@ -26,11 +28,16 @@ export function pgError(err: unknown): PgError | null {
       code?: unknown;
       constraint?: unknown;
       constraint_name?: unknown;
+      routine?: unknown;
       cause?: unknown;
     };
     if (typeof e.code === 'string' && SQLSTATE.test(e.code)) {
       const constraint = e.constraint ?? e.constraint_name;
-      return { code: e.code, constraint: typeof constraint === 'string' ? constraint : '' };
+      return {
+        code: e.code,
+        constraint: typeof constraint === 'string' ? constraint : '',
+        routine: typeof e.routine === 'string' ? e.routine : undefined,
+      };
     }
     current = e.cause;
   }

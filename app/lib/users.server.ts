@@ -14,7 +14,14 @@ import {
   issueLinkOn,
   type Delivery,
 } from './account-links.server';
-import { AccountError, authFailure, hashPassword, normaliseEmail } from './auth.server';
+import {
+  AccountError,
+  authFailure,
+  emailProblem,
+  hashPassword,
+  hideDetails,
+  normaliseEmail,
+} from './auth.server';
 import { db, type Tx } from './db.server';
 import { passwordProblem } from './password.server';
 import { pgError } from './pg-error';
@@ -120,26 +127,32 @@ function toAccountRow({
 
 /** All admin + employer accounts with derived status. */
 export async function listAccounts(): Promise<AccountRow[]> {
-  return (await selectAccounts().orderBy(authUsers.email)).map(toAccountRow);
+  const rows = await hideDetails('reading the accounts', async () =>
+    selectAccounts().orderBy(authUsers.email),
+  );
+  return rows.map(toAccountRow);
 }
 
 export async function getAccount(userId: string): Promise<AccountRow | null> {
-  const [row] = await selectAccounts().where(eq(profiles.userId, userId));
+  const [row] = await hideDetails('reading the account', async () =>
+    selectAccounts().where(eq(profiles.userId, userId)),
+  );
   return row ? toAccountRow(row) : null;
 }
 
 /** Run a transaction; a failure other than `AccountError` loses its details, which quote secrets. */
 async function write<T>(step: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
-  try {
-    return await db.transaction(fn);
-  } catch (err) {
-    if (err instanceof AccountError) throw err;
-    const pg = pgError(err);
-    if (pg?.code === '23505' && pg.constraint === 'users_email_unique') {
-      throw new AccountError('An account with that email already exists.');
+  return hideDetails(step, async () => {
+    try {
+      return await db.transaction(fn);
+    } catch (err) {
+      const pg = pgError(err);
+      if (pg?.code === '23505' && pg.constraint === 'users_email_unique') {
+        throw new AccountError('An account with that email already exists.');
+      }
+      throw err;
     }
-    throw authFailure(step, err);
-  }
+  });
 }
 
 interface NewAccount {
@@ -164,7 +177,9 @@ export async function createAccountWithPassword(
   args: NewAccount & { password: string },
 ): Promise<{ userId: string }> {
   const invalid =
-    validateRoleEmployer(args.role, args.employerId) ?? passwordProblem(args.password);
+    validateRoleEmployer(args.role, args.employerId) ??
+    emailProblem(args.email) ??
+    passwordProblem(args.password);
   if (invalid) throw new AccountError(invalid);
 
   const password = await hashPassword(args.password);
@@ -190,7 +205,7 @@ async function employerName(tx: Tx, employerId: string | null): Promise<string |
 
 /** Create an account with no password, and a link for its owner to set one. */
 export async function inviteAccount(args: NewAccount): Promise<{ userId: string } & Delivery> {
-  const invalid = validateRoleEmployer(args.role, args.employerId);
+  const invalid = validateRoleEmployer(args.role, args.employerId) ?? emailProblem(args.email);
   if (invalid) throw new AccountError(invalid);
 
   const invite = await write('creating the invite', async (tx) => {

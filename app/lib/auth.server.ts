@@ -1,5 +1,6 @@
 import { isAPIError } from 'better-auth/api';
 import { and, eq, isNull } from 'drizzle-orm';
+import * as z from 'zod';
 import { authSessions, authUsers, profiles } from '../../db/schema';
 import { getAuth, NO_PROFILE } from './better-auth.server';
 import { clientIp } from './client-ip.server';
@@ -22,6 +23,13 @@ export interface AuthContext {
 
 export const normaliseEmail = (raw: string): string => raw.trim().toLowerCase();
 
+/**
+ * What to tell someone creating an account with this address, or null if it will do. Better
+ * Auth's sign-in applies the same rule, so an account it refuses could never be used.
+ */
+export const emailProblem = (raw: string): string | null =>
+  z.email().safeParse(normaliseEmail(raw)).success ? null : 'Enter a valid email address.';
+
 function copyCookies(from: Headers, to: Headers): void {
   for (const cookie of from.getSetCookie()) to.append('Set-Cookie', cookie);
 }
@@ -41,6 +49,16 @@ export class AccountError extends Error {
  */
 export function authFailure(step: string, err: unknown): Error {
   return new Error(`Auth: ${step} failed (${pgError(err)?.code ?? 'no database error code'})`);
+}
+
+/** Run an account query. A failure other than `AccountError` loses its details. */
+export async function hideDetails<T>(step: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (err) {
+    if (err instanceof AccountError) throw err;
+    throw authFailure(step, err);
+  }
 }
 
 /** Null if the account is gone, deactivated, or has no profile. */

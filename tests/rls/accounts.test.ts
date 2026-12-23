@@ -15,6 +15,7 @@ import {
   interns,
   loginAttempts,
   profiles,
+  programInfo,
 } from '../../db/schema';
 import { db } from '~/lib/db.server';
 
@@ -137,6 +138,33 @@ describe('createAccountWithPassword', () => {
     expect(await ourUsers()).toHaveLength(1);
   });
 
+  // Signing in refuses such an address, so the account could never be used.
+  it('refuses an address that signing in would not accept, before storing anything', async () => {
+    const typos = [
+      'account-test-typo@example',
+      'account-test-typo@@example.com',
+      'account-test-typo',
+    ];
+    for (const typo of [
+      ...typos,
+      'account-test-typö@example.com',
+      'account-test typo@example.com',
+    ]) {
+      const message = 'Enter a valid email address.';
+      const args = { ...admin('typo'), email: typo };
+      await expect(createAccountWithPassword({ ...args, password: PASSWORD })).rejects.toThrow(
+        message,
+      );
+      await expect(inviteAccount(args)).rejects.toThrow(message);
+      await expect(inviteEmployerUser({ employerId: EMPLOYER, email: typo })).rejects.toThrow(
+        message,
+      );
+    }
+    expect(await ourUsers()).toEqual([]);
+    await inviteAccount({ ...admin('typo'), email: ` ${email('typo').toUpperCase()} ` });
+    expect(await ourUsers()).toMatchObject([{ email: email('typo') }]);
+  });
+
   it('refuses a password that is too short or over 72 bytes', async () => {
     for (const [password, message] of [
       ['eleven-char', 'at least 12 characters'],
@@ -223,6 +251,38 @@ describe('invites', () => {
     expect((await ourUsers()).map((u) => u.id)).toEqual([bystander]);
     expect(await linksOf(invite.userId)).toEqual([]);
   });
+
+  it('employer resend passes over a deactivated account to an older pending invite', async () => {
+    const older = await inviteEmployerUser({ employerId: EMPLOYER, email: email('older') });
+    const newer = await inviteEmployerUser({ employerId: EMPLOYER, email: email('newer') });
+    await deactivateAccount({ userId: newer.userId });
+    const again = await resendEmployerInvite({ employerId: EMPLOYER });
+    expect(await checkLink(tokenIn(again))).toMatchObject({ userId: older.userId });
+    await deactivateAccount({ userId: older.userId });
+    await expect(resendEmployerInvite({ employerId: EMPLOYER })).rejects.toThrow(/No pending/);
+  });
+});
+
+// The admin pages show these messages, and Drizzle quotes the query and its values.
+describe('a database failure', () => {
+  it.each([
+    ['reading one account', () => getAccount(MISSING)],
+    ['reading the accounts', () => listAccounts()],
+    ['reading the account for a reset link', () => createResetLink({ userId: MISSING })],
+    ['reading the account for an invite', () => resendInvite({ userId: MISSING })],
+    ['finding the invite to resend', () => resendEmployerInvite({ employerId: MISSING })],
+    ['revoking access', () => revokeEmployerAccess({ employerId: MISSING })],
+  ])('%s: the error quotes nothing', async (_, call) => {
+    const fail = () => {
+      throw new Error(`Failed query: select secrets params: ${MISSING}`);
+    };
+    vi.spyOn(db, 'select').mockImplementation(fail as never);
+    vi.spyOn(db, 'transaction').mockImplementation(fail as never);
+    const failure = (await call().catch((e: unknown) => e)) as Error;
+    expect(failure.message).toMatch(/^Auth: .+ failed \(no database error code\)$/);
+    expect(failure.stack).not.toContain(MISSING);
+    expect(failure.cause).toBeUndefined();
+  });
 });
 
 describe('email', () => {
@@ -245,6 +305,18 @@ describe('email', () => {
     expect(sendEmail).toHaveBeenLastCalledWith(
       expect.objectContaining({ text: expect.stringContaining('/auth/reset?token=') }),
     );
+  });
+
+  it('names the program as Settings does', async () => {
+    const [before] = await db.select().from(programInfo);
+    const rename = (programName: string) => db.update(programInfo).set({ programName });
+    try {
+      await rename('Renamed Test Program');
+      await inviteAccount(admin('mail'));
+    } finally {
+      await rename(before!.programName);
+    }
+    expect(sendEmail.mock.lastCall![0].subject).toContain('Renamed Test Program');
   });
 
   it('returns the link if sending fails, and logs neither it nor the address', async () => {
@@ -297,6 +369,14 @@ describe('deactivating', () => {
     ]) {
       await expect(change()).rejects.toThrow('Account not found.');
     }
+  });
+});
+
+describe('changeAccountRole', () => {
+  it('drops the employer when the role becomes admin, even if one was supplied', async () => {
+    const userId = await activeAccount('promoted', 'employer');
+    await changeAccountRole({ userId, role: 'admin', employerId: EMPLOYER });
+    expect(await getAccount(userId)).toMatchObject({ role: 'admin', employerId: null });
   });
 });
 

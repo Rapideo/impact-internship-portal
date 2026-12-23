@@ -1,5 +1,6 @@
 // One-time links against a real database. Owns the users below; everything else cascades,
 // except their links, which have no foreign key.
+import { inspect } from 'node:util';
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import bcrypt from 'bcryptjs';
 import { and, eq, inArray, sql } from 'drizzle-orm';
@@ -268,11 +269,16 @@ describe('redeemLink', () => {
         LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'made-up failure'; END $$`);
       await db.execute(sql`CREATE TRIGGER link_test_fail BEFORE INSERT OR UPDATE ON auth.accounts
         FOR EACH ROW EXECUTE FUNCTION public.link_test_fail()`);
-      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const logs = (['log', 'warn', 'error'] as const).map((level) =>
+        vi.spyOn(console, level).mockImplementation(() => {}),
+      );
 
       const failure = await redeemLink(token, NEW_PASSWORD).catch((e: unknown) => e);
       expect(String(failure)).toBe('Error: Auth: redeeming a link failed (P0001)');
       expect((failure as Error).cause).toBeUndefined();
+      const logged = logs.flatMap((l) => l.mock.calls.flat()).map((entry) => inspect(entry));
+      expect(logged.join('\n')).not.toContain(token);
+      expect(logged.join('\n')).not.toMatch(/\$2[aby]\$/); // a password hash
       expect(await isConfirmed(user.id)).toBe(kind === 'reset');
       expect(await sessionsOf(user.id)).toEqual(before);
       expect(await passwordIs(user.id, NEW_PASSWORD)).toBe(false);

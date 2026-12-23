@@ -8,7 +8,15 @@
 // `.auth__submit` action + an `.login__divider`-equivalent OR rail + a
 // `.login__secondary` outbound link to /intern/assessments.
 
-import { Form, Link, redirect, useActionData, useNavigation, useSearchParams } from 'react-router';
+import {
+  data,
+  Form,
+  Link,
+  redirect,
+  useActionData,
+  useNavigation,
+  useSearchParams,
+} from 'react-router';
 import { getAuthContext, signIn } from '~/lib/auth.server';
 import { LOGIN_LIMIT_MESSAGE } from '~/lib/login-throttle.server';
 import { BUSY_MESSAGE } from '~/lib/password.server';
@@ -41,7 +49,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   if (auth) {
     throw redirect(auth.role === 'admin' ? '/admin' : '/employer', { headers });
   }
-  return null;
+  return data(null, { headers });
 }
 
 export async function action({ request }: Route.ActionArgs) {
