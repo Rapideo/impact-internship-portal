@@ -1,10 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
-import { databaseUrl } from './tests/e2e/env';
-
-// Not 5173, so `npm run dev` can stay open. That server is never used: it may be on a
-// cloud database.
-const PORT = 5273;
-const APP_URL = `http://localhost:${PORT}`;
+import { APP_URL, server, serverEnv } from './tests/e2e/server';
 
 export default defineConfig({
   testDir: './tests/e2e',
@@ -22,25 +17,10 @@ export default defineConfig({
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
-    command: `npx react-router dev . --config tests/e2e/vite.config.ts --port ${PORT} --strictPort`,
-    url: APP_URL,
+    command: `node ${server.args.join(' ')}`,
+    url: server.url,
     reuseExistingServer: false,
     timeout: 240_000, // the first start on a new checkout is slow
-    // Added to the shell's variables, so every one the app reads is set here, if only to
-    // nothing. tests/guards/browser-tests.test.ts checks that none is missing.
-    env: {
-      NODE_ENV: 'development',
-      DATABASE_URL: databaseUrl,
-      DATABASE_POOL_URL: databaseUrl,
-      DATABASE_SERVICE_URL: '',
-      BETTER_AUTH_SECRET: 'browser-tests-only-not-a-secret-1',
-      SESSION_SECRET: 'browser-tests-only-not-a-secret-2',
-      APP_URL,
-      RESEND_API_KEY: '', // no email: the app shows links to the admin instead
-      RESEND_FROM: '',
-      SENTRY_DSN: '',
-      SENTRY_ENVIRONMENT: '',
-      SENTRY_FORCE: '',
-    },
+    env: serverEnv,
   },
 });

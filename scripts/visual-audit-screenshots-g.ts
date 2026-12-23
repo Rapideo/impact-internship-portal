@@ -10,15 +10,13 @@
 // Detail / edit pages get hydrated against the first seeded intern / cohort
 // / role row so the production screenshots have concrete data to render.
 
-import '../tests/e2e/env';
-
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { APP_URL, withServer } from '../tests/e2e/server';
 
 const PROTOTYPE_DIR = 'C:/Projects/impact-prototype/Prototypes/PROTOTYPE';
-const PROD_BASE = process.env.AUDIT_BASE_URL ?? 'http://localhost:5173';
 const OUT_DIR = 'docs/superpowers/visual-fidelity-screenshots/2026-05-18-sp7-g';
 const VIEWPORT = { width: 1440, height: 900 } as const;
 
@@ -64,7 +62,7 @@ const STATIC_PAIRS: Pair[] = [
 async function login(context: BrowserContext): Promise<void> {
   const page = await context.newPage();
   await page.setViewportSize(VIEWPORT);
-  await page.goto(`${PROD_BASE}/login`, { waitUntil: 'networkidle' });
+  await page.goto(`${APP_URL}/login`, { waitUntil: 'networkidle' });
   await page.fill('input[name=email]', EMP_EMAIL);
   await page.fill('input[name=password]', EMP_PASSWORD);
   await Promise.all([page.waitForURL(/\/employer(\/.*)?$/), page.click('button[type=submit]')]);
@@ -97,7 +95,7 @@ async function snapPair(
   await empPage.setViewportSize(VIEWPORT);
   await capture(
     empPage,
-    `${PROD_BASE}${pair.prodPath}`,
+    `${APP_URL}${pair.prodPath}`,
     path.join(OUT_DIR, `${pair.slug}__b-production.png`),
   );
   await empPage.close();
@@ -106,7 +104,7 @@ async function snapPair(
 async function firstId(empCtx: BrowserContext, listPath: string): Promise<string | null> {
   const page = await empCtx.newPage();
   await page.setViewportSize(VIEWPORT);
-  await page.goto(`${PROD_BASE}${listPath}`, { waitUntil: 'networkidle' });
+  await page.goto(`${APP_URL}${listPath}`, { waitUntil: 'networkidle' });
   const id = await page
     .locator('table tr[tabindex]')
     .first()
@@ -184,7 +182,7 @@ async function main(): Promise<void> {
   console.log(`\nDone. Captured screenshots in ${OUT_DIR}/`);
 }
 
-main().catch((e) => {
+withServer(main).catch((e) => {
   console.error(e);
   process.exit(1);
 });

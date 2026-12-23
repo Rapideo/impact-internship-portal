@@ -2,27 +2,23 @@
 //
 // The 3 form pages need a confirmed intern-identity cookie or they redirect
 // to /intern/assessments. We satisfy the gate via a POST submit against the
-// real action handler (seeded intern A. Whitaker, cohort 333…01, employer
-// derived). After the redirect we have a signed cookie in the BrowserContext
+// real action handler (seeded intern IMP-26-1042, in the cohort and
+// employer below). After the redirect we have a signed cookie in the BrowserContext
 // and can capture each form + the confirmation page.
-
-import '../tests/e2e/env';
 
 import { chromium, type Browser, type BrowserContext } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { APP_URL, withServer } from '../tests/e2e/server';
 
 const PROTOTYPE_DIR = 'C:/Projects/impact-prototype/Prototypes/PROTOTYPE';
-const PROD_BASE = process.env.AUDIT_BASE_URL ?? 'http://localhost:5176';
 const OUT_DIR = 'docs/superpowers/visual-fidelity-screenshots/2026-05-18-sp7-d2';
 const VIEWPORT = { width: 1440, height: 900 } as const;
 
-// Seeded intern: A. Whitaker → cohort 33333333-3333-3333-3333-333333333301
-// (employer 11111111-1111-1111-1111-111111111101 per seed-data).
+// See db/seed-data/interns.ts.
 const IDENTITY = {
-  firstInitial: 'A',
-  lastName: 'Whitaker',
+  internCode: 'IMP-26-1042',
   employerId: '11111111-1111-1111-1111-111111111101',
   cohortId: '33333333-3333-3333-3333-333333333301',
 };
@@ -73,14 +69,8 @@ async function confirmIdentity(context: BrowserContext): Promise<void> {
   // server action. The action signs + Set-Cookie's the identity; the
   // BrowserContext request helper funnels Set-Cookie into the context's
   // cookie jar automatically.
-  const form = new URLSearchParams({
-    intent: 'confirm',
-    firstInitial: IDENTITY.firstInitial,
-    lastName: IDENTITY.lastName,
-    employerId: IDENTITY.employerId,
-    cohortId: IDENTITY.cohortId,
-  });
-  const resp = await context.request.post(`${PROD_BASE}/intern/assessments`, {
+  const form = new URLSearchParams({ intent: 'confirm', ...IDENTITY });
+  const resp = await context.request.post(`${APP_URL}/intern/assessments`, {
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     data: form.toString(),
     maxRedirects: 0,
@@ -90,12 +80,12 @@ async function confirmIdentity(context: BrowserContext): Promise<void> {
   // for the post-confirm "Submitted" / chooser-card markup.
   const page = await context.newPage();
   await page.setViewportSize(VIEWPORT);
-  await page.goto(`${PROD_BASE}/intern/assessments`, { waitUntil: 'networkidle' });
+  await page.goto(`${APP_URL}/intern/assessments`, { waitUntil: 'networkidle' });
   const isConfirmed = await page.evaluate(
     () => !!document.querySelector('[data-testid="identity-confirmed-chip"]'),
   );
-  console.log(`post-confirm chip present: ${isConfirmed}`);
   await page.close();
+  if (!isConfirmed) throw new Error('The intern identity was not accepted.');
 }
 
 async function capture(context: BrowserContext, url: string, outPath: string): Promise<void> {
@@ -116,7 +106,7 @@ async function main() {
   const browser: Browser = await chromium.launch();
   const anonCtx = await browser.newContext();
   const identCtx = await browser.newContext();
-  console.log('Confirming identity for intern A. Whitaker …');
+  console.log(`Confirming identity for intern ${IDENTITY.internCode} …`);
   await confirmIdentity(identCtx);
 
   for (const pair of PAIRS) {
@@ -128,7 +118,7 @@ async function main() {
     const ctx = pair.needsIdentity ? identCtx : anonCtx;
     await capture(
       ctx,
-      `${PROD_BASE}${pair.prodPath}`,
+      `${APP_URL}${pair.prodPath}`,
       path.join(OUT_DIR, `${pair.slug}__b-production.png`),
     );
   }
@@ -137,7 +127,7 @@ async function main() {
   console.log(`\nDone. Screenshots in ${OUT_DIR}/`);
 }
 
-main().catch((e) => {
+withServer(main).catch((e) => {
   console.error(e);
   process.exit(1);
 });

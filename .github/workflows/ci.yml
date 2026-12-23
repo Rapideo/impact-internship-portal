@@ -147,10 +147,9 @@ jobs:
         run: npx react-router typegen
       - name: Create the database and its login
         # Not a superuser, like Neon's owner role and the login in scripts/local-db.ts.
-        # CREATEDB is for tests/rls/seed.test.ts, which makes a database of its own.
         run: |
           psql postgresql://postgres:ci-only@localhost:5432/postgres -v ON_ERROR_STOP=1 \
-            -c "CREATE ROLE impact_ci LOGIN CREATEDB CREATEROLE BYPASSRLS PASSWORD 'ci-only'" \
+            -c "CREATE ROLE impact_ci LOGIN CREATEROLE BYPASSRLS PASSWORD 'ci-only'" \
             -c "CREATE DATABASE impact_ci OWNER impact_ci"
       - name: Apply migrations + policies
         run: |

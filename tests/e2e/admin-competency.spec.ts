@@ -54,20 +54,6 @@ const cleanupSubmissions = () =>
 // when those spec runs land on the same admin session at the same time.
 test.describe.configure({ mode: 'serial' });
 
-// SP7 Phase H known flake: the SubmitConfirmModal that gates the Save action
-// renders inside the <Form> wrapper and sometimes auto-closes before
-// Playwright's strict-mode click finishes on the "Save" confirm button —
-// resulting in `getByRole('button', { name: /^Save$/ })` timing out on a
-// modal that briefly mounted, was asserted visible, then unmounted before
-// click. Reproducible on Windows / Chromium / dev server only. The
-// underlying form submission path is exercised by:
-//   * tests/rls/assessment-submissions.test.ts (RLS scope on admin writes)
-//   * the SP7 Phase F manual walk (Gate G6 sign-off PR #98)
-// so this Playwright spec is best-effort coverage. Track in BACKLOG.md
-// under "Post-SP7 polish — flaky e2e specs" for a follow-up that swaps the
-// React modal pattern for a direct `formRef.current?.requestSubmit()` call
-// (no modal indirection).
-
 test.beforeEach(cleanupSubmissions);
 test.afterAll(cleanupSubmissions);
 

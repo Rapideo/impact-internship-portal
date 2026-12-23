@@ -63,7 +63,7 @@ describe('the shared env loader', () => {
       const code = read(file);
       expect(code, file).not.toMatch(/dotenv|\.env\.local/);
       if (/process\.env|postgres/.test(code)) {
-        expect(code, file).toMatch(/from '\.\/(support|env)'|'\.\.?\/tests\/e2e\/env'/);
+        expect(code, file).toMatch(/from '\.\.?\/(tests\/e2e\/)?(support|env|server)'/);
       }
     }
   });

@@ -4,7 +4,7 @@ import { signInAsAdmin, withDatabase } from './support';
 const EMPLOYER_PREFIX = 'E2E Employer ';
 
 /** Every employer this spec made, in any run, with its cohort and intern. */
-test.afterAll(() =>
+const clean = () =>
   withDatabase((sql) =>
     sql.begin(async (tx) => {
       const made = tx`SELECT id FROM public.employers WHERE name LIKE ${`${EMPLOYER_PREFIX}%`}`;
@@ -13,8 +13,9 @@ test.afterAll(() =>
       await tx`DELETE FROM public.cohorts WHERE employer_id IN (${made})`;
       await tx`DELETE FROM public.employers WHERE id IN (${made})`;
     }),
-  ),
-);
+  );
+test.beforeEach(clean);
+test.afterEach(clean);
 
 test('admin can create employer -> cohort -> intern, then edit the intern', async ({ page }) => {
   // --- Sign in -------------------------------------------------------------
