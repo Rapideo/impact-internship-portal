@@ -10,8 +10,10 @@
 
 import { useState } from 'react';
 import { Form } from 'react-router';
+import type { OneTimeLink } from '~/lib/account-links.server';
 import type { EmployerAccountStatus } from '~/lib/invites.server';
 import { ConfirmModal } from '~/components/ConfirmModal';
+import { OneTimeLinkCallout } from '~/components/OneTimeLinkCallout';
 
 export interface EmployerAccountCardProps {
   employerId: string;
@@ -20,6 +22,7 @@ export interface EmployerAccountCardProps {
   accountEmail: string | null;
   error?: string | null;
   success?: string | null;
+  link?: OneTimeLink;
 }
 
 const STATUS_LABEL: Record<EmployerAccountStatus, string> = {
@@ -35,7 +38,8 @@ const STATUS_PILL_CLASS: Record<EmployerAccountStatus, string> = {
 };
 
 export function EmployerAccountCard(props: EmployerAccountCardProps) {
-  const action = `/admin/settings/employers/${props.employerId}/account`;
+  // The page's own action. Named in full so that posting drops any `?account=` notice.
+  const action = `/admin/settings/employers/${props.employerId}`;
   const [revokeOpen, setRevokeOpen] = useState(false);
 
   const isPending = props.status === 'pending';
@@ -74,6 +78,8 @@ export function EmployerAccountCard(props: EmployerAccountCardProps) {
           {props.success}
         </div>
       )}
+
+      {props.link && <OneTimeLinkCallout {...props.link} />}
 
       {props.status === 'none' && (
         <Form method="post" action={action} className="identity-card__form">

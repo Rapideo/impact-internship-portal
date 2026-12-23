@@ -18,7 +18,14 @@ import {
   listCohortsForEmployer,
   listRolesForEmployerWithCohortCount,
 } from '~/lib/admin-queries.server';
-import { employerAccountEmail, employerAccountStatus } from '~/lib/invites.server';
+import type { OneTimeLink } from '~/lib/account-links.server';
+import {
+  employerAccountEmail,
+  employerAccountStatus,
+  inviteEmployerUser,
+  resendEmployerInvite,
+  revokeEmployerAccess,
+} from '~/lib/invites.server';
 import { employers } from '../../db/schema';
 import { PageHead } from '~/components/PageHead';
 import { MetaStrip } from '~/components/MetaStrip';
@@ -56,12 +63,36 @@ export async function action({ request, params }: Route.ActionArgs) {
     await db.delete(employers).where(eq(employers.id, params.employerId));
     throw redirect('/admin/settings/employers?deleted=1', { headers });
   }
-  return data({}, { headers });
+
+  // The account card.
+  const { employerId } = params;
+  const intent = String(fd.get('intent') ?? '');
+  const done = (flag: string) =>
+    redirect(`/admin/settings/employers/${employerId}?account=${flag}`, { headers });
+  try {
+    if (intent === 'invite') {
+      const email = String(fd.get('email') ?? '').trim();
+      if (!email) return data({ error: 'Email is required.' }, { headers });
+      const invite = await inviteEmployerUser({ employerId, email });
+      return invite.delivered === 'link' ? data({ link: invite }, { headers }) : done('invited');
+    }
+    if (intent === 'resend') {
+      const invite = await resendEmployerInvite({ employerId });
+      return invite.delivered === 'link' ? data({ link: invite }, { headers }) : done('resent');
+    }
+    if (intent === 'revoke') {
+      await revokeEmployerAccess({ employerId });
+      return done('revoked');
+    }
+    return data({ error: `Unknown action: ${intent}` }, { headers });
+  } catch (err) {
+    return data({ error: err instanceof Error ? err.message : 'Unexpected error' }, { headers });
+  }
 }
 
 export default function EmployerDetail() {
   const { employer, cohorts, roles, accountStatus, accountEmail } = useLoaderData<typeof loader>();
-  const actionData = useActionData<{ error?: string }>();
+  const actionData = useActionData<{ error?: string; link?: OneTimeLink }>();
   const navigate = useNavigate();
   const toast = useToast();
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -237,6 +268,7 @@ export default function EmployerDetail() {
           accountEmail={accountEmail}
           error={actionData?.error ?? null}
           success={accountSuccess}
+          link={actionData?.link}
         />
 
         <Form method="post" id="delete-form">

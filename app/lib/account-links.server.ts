@@ -136,8 +136,15 @@ export async function redeemLink(token: string, password: string): Promise<Redee
   return { ok: true, email: link.email };
 }
 
+/** A link for the admin to pass on, because email is not set up or, if `emailFailed`, failed. */
+export interface OneTimeLink extends IssuedLink {
+  delivered: 'link';
+  kind: LinkKind;
+  emailFailed: boolean;
+}
+
 /** How a link reaches its owner: by email, or handed to the admin to pass on. */
-export type Delivery = { delivered: 'email' } | ({ delivered: 'link' } & IssuedLink);
+export type Delivery = { delivered: 'email' } | OneTimeLink;
 
 /**
  * Email a link, or return it if email is not set up or fails. A returned link is for a
@@ -147,7 +154,8 @@ export async function deliverLink(
   link: IssuedLink,
   to: { kind: LinkKind; email: string; employerName?: string | null },
 ): Promise<Delivery> {
-  if (emailConfigured()) {
+  const tryEmail = emailConfigured();
+  if (tryEmail) {
     try {
       const programName = await resolveProgramName();
       const mail =
@@ -166,5 +174,5 @@ export async function deliverLink(
       console.warn(`[account-links] ${to.kind} email not sent (${reason})`);
     }
   }
-  return { delivered: 'link', ...link };
+  return { delivered: 'link', kind: to.kind, ...link, emailFailed: tryEmail };
 }

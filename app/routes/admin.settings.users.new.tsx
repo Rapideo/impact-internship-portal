@@ -14,6 +14,8 @@ import { requireAdmin } from '~/lib/admin-guard.server';
 import { db } from '~/lib/db.server';
 import { listAllEmployers } from '~/lib/admin-queries.server';
 import { createAccountWithPassword, inviteAccount, type AccountRole } from '~/lib/users.server';
+import type { OneTimeLink } from '~/lib/account-links.server';
+import { OneTimeLinkCallout } from '~/components/OneTimeLinkCallout';
 import { PageHead } from '~/components/PageHead';
 import { SettingsShell } from '~/components/SettingsShell';
 
@@ -41,7 +43,8 @@ export async function action({ request }: Route.ActionArgs) {
 
   try {
     if (credential === 'invite') {
-      await inviteAccount({ email, role, employerId });
+      const invite = await inviteAccount({ email, role, employerId });
+      if (invite.delivered === 'link') return data({ link: invite }, { headers });
     } else {
       await createAccountWithPassword({ email, role, employerId, password });
     }
@@ -55,11 +58,31 @@ export async function action({ request }: Route.ActionArgs) {
 
 export default function NewUser() {
   const { employers } = useLoaderData<typeof loader>();
-  const actionData = useActionData<typeof action>();
+  const actionData = useActionData<{ error?: string; link?: OneTimeLink & { userId: string } }>();
   const navigation = useNavigation();
   const submitting = navigation.state === 'submitting';
   const [role, setRole] = useState<AccountRole>('employer');
   const [credential, setCredential] = useState<'password' | 'invite'>('password');
+
+  // In place of the form, so that it cannot be sent twice.
+  if (actionData?.link) {
+    const { link } = actionData;
+    return (
+      <>
+        <PageHead
+          breadcrumb="ADMIN / SETTINGS / USERS / NEW"
+          title="NEW USER."
+          sub="The account is ready for its owner to set a password."
+        />
+        <SettingsShell active="users">
+          <OneTimeLinkCallout {...link} />
+          <Link to={`/admin/settings/users/${link.userId}`} className="btn btn--primary">
+            Go to the new account
+          </Link>
+        </SettingsShell>
+      </>
+    );
+  }
 
   return (
     <>
@@ -161,8 +184,7 @@ export default function NewUser() {
             </label>
             {credential === 'invite' ? (
               <p className="field__label" style={{ marginTop: 6, color: 'var(--muted)' }}>
-                Note: invite emails won&apos;t deliver until custom SMTP is configured on
-                production.
+                If the email can&apos;t be sent, you&apos;ll get a link to send them yourself.
               </p>
             ) : null}
           </fieldset>

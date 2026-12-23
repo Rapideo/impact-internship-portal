@@ -17,6 +17,18 @@ import { protectLinkPage } from './lib/link-page.server';
 
 export const streamTimeout = 5_000;
 
+/**
+ * Called for every page and data response, errors included. A route's own headers would not do:
+ * React Router passes on only cookies from an action, and drops the rest if a loader fails.
+ */
+function keepPrivate(request: Request, headers: Headers): void {
+  protectLinkPage(request, headers);
+  // The reply to a form can hold a one-time link for an admin to pass on.
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    headers.set('Cache-Control', 'no-store');
+  }
+}
+
 // Report loader/action/render errors to Sentry via React Router's handleError
 // hook. Without this, Sentry.init() alone does NOT capture route-level errors
 // (the 500s that matter). When SENTRY_DSN is unset, Sentry.init() never ran so
@@ -26,7 +38,7 @@ export const handleError = Sentry.createSentryHandleError({ logErrors: true });
 
 /** The requests the browser makes for data once the app is running. */
 export const handleDataRequest: HandleDataRequestFunction = (response, { request }) => {
-  protectLinkPage(request, response.headers);
+  keepPrivate(request, response.headers);
   return response;
 };
 
@@ -39,7 +51,7 @@ export default function handleRequest(
   // If you have middleware enabled:
   // loadContext: RouterContextProvider
 ) {
-  protectLinkPage(request, responseHeaders);
+  keepPrivate(request, responseHeaders);
 
   // https://httpwg.org/specs/rfc9110.html#HEAD
   if (request.method.toUpperCase() === 'HEAD') {
