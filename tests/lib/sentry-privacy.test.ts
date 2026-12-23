@@ -63,6 +63,7 @@ let origin: string;
 let keptBody: unknown = 'not asked';
 let logged: { mock: { calls: unknown[][] } };
 
+vi.setConfig({ hookTimeout: 30_000 }); // loads the app
 const { debug } = console;
 beforeAll(async () => {
   console.debug = () => {}; // before Sentry starts, so that it could wrap this

@@ -4,6 +4,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { DatabaseTarget } from '../../db/environments';
 
+// The first load of each script can be slow while other test files run.
+vi.setConfig({ testTimeout: 30_000 });
+
 const mocks = vi.hoisted(() => ({
   assertTarget: vi.fn(),
   connect: vi.fn(),
@@ -53,8 +56,7 @@ async function run(load: () => Promise<unknown>, args: string[] = []) {
 const SEED: DatabaseTarget[] = ['local', 'staging'];
 const KNOWN: DatabaseTarget[] = ['local', 'staging', 'production'];
 
-// The first load of each script can be slow while other test files run.
-describe('database scripts check their target before connecting', { timeout: 30_000 }, () => {
+describe('database scripts check their target before connecting', () => {
   it.each([
     ['db:seed', () => import('../../db/seed'), SEED],
     ['db:seed:demo', () => import('../../db/seed-demo'), SEED],

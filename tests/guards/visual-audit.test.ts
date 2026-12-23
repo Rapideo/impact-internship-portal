@@ -7,6 +7,8 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 
+vi.setConfig({ testTimeout: 30_000 }); // the tests start servers
+
 // Imported per test: the module checks the database URL as it loads.
 const withServer: typeof import('../e2e/server').withServer = async (...args) =>
   (await import('../e2e/server')).withServer(...args);

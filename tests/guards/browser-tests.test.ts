@@ -4,6 +4,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+// Vite, Playwright and the app's configuration load inside the tests: slow on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 const dotenv = vi.hoisted(() => ({ config: vi.fn() }));
 vi.mock('dotenv', () => dotenv);
 

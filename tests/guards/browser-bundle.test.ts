@@ -1,8 +1,10 @@
 // The build itself refuses server code in the browser bundle (`noServerCode` in vite.config.ts), so
 // this only proves that the check notices it.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { build } from 'vite';
 import { noServerCode } from '../../vite.config';
+
+vi.setConfig({ testTimeout: 30_000 }); // every test runs a build
 
 /** A small browser build with one page that imports `imported`. */
 const bundle = (imported: string, code = `import * as x from '${imported}'; console.log(x);`) =>
