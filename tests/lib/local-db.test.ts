@@ -1,8 +1,23 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { findPgBin, MARKER_FILE, readMarker, setEnvValues } from '../../scripts/local-db';
+import {
+  claimFolder,
+  ensureCluster,
+  findPgBin,
+  MARKER_FILE,
+  readMarker,
+  setEnvValues,
+} from '../../scripts/local-db';
 
 let root: string;
 beforeEach(() => {
@@ -43,6 +58,86 @@ describe('readMarker', () => {
   it('returns the password from our marker', () => {
     writeFileSync(join(root, MARKER_FILE), JSON.stringify({ password: 'abc123' }));
     expect(readMarker(root)).toEqual({ password: 'abc123' });
+  });
+});
+
+describe('claimFolder', () => {
+  const dir = () => join(root, 'impact-portal', 'pg');
+
+  it('creates the folder with a password, and finds the same one next time', () => {
+    const { password } = claimFolder(dir());
+    expect(password).toMatch(/^[0-9a-f]{48}$/);
+    expect(claimFolder(dir())).toEqual({ password });
+  });
+
+  it('recovers when the first start stopped before or during writing the marker', () => {
+    mkdirSync(dir(), { recursive: true });
+    const first = claimFolder(dir());
+    expect(readMarker(dir())).toEqual(first);
+
+    rmSync(join(dir(), MARKER_FILE));
+    writeFileSync(join(dir(), `${MARKER_FILE}.tmp`), '{"passw');
+    const second = claimFolder(dir());
+    expect(readMarker(dir())).toEqual(second);
+  });
+
+  it("refuses, and leaves alone, someone else's folder", () => {
+    mkdirSync(join(dir(), 'data'), { recursive: true });
+    writeFileSync(join(dir(), 'data', 'PG_VERSION'), '18');
+    expect(() => claimFolder(dir())).toThrow(/left alone/);
+    expect(readdirSync(dir())).toEqual(['data']);
+    expect(readFileSync(join(dir(), 'data', 'PG_VERSION'), 'utf8')).toBe('18');
+  });
+});
+
+describe('ensureCluster', () => {
+  const fill = (target: string) => {
+    mkdirSync(target);
+    writeFileSync(join(target, 'PG_VERSION'), '18');
+  };
+  const stopHalfway = (target: string) => {
+    fill(target);
+    throw new Error('interrupted');
+  };
+
+  it('creates the cluster once', () => {
+    claimFolder(root);
+    ensureCluster(root, fill);
+    expect(readFileSync(join(root, 'data', 'PG_VERSION'), 'utf8')).toBe('18');
+    ensureCluster(root, () => expect.unreachable('it already exists'));
+  });
+
+  it('starts again after an interrupted attempt, removing only what that attempt made', () => {
+    const { password } = claimFolder(root);
+    mkdirSync(join(root, 'data-of-someone-else'));
+    expect(() => ensureCluster(root, stopHalfway)).toThrow('interrupted');
+    expect(existsSync(join(root, 'data'))).toBe(false);
+    expect(readdirSync(root)).toHaveLength(3); // the marker, theirs, and the half-made one
+
+    ensureCluster(root, fill);
+    expect(readdirSync(root).sort()).toEqual(['data', 'data-of-someone-else', MARKER_FILE]);
+    expect(readMarker(root)).toEqual({ password });
+  });
+
+  it('never deletes a folder outside its own, whatever the marker says', () => {
+    const own = join(root, 'pg');
+    const outside = join(root, 'precious');
+    mkdirSync(own);
+    mkdirSync(outside);
+    writeFileSync(
+      join(own, MARKER_FILE),
+      JSON.stringify({ password: 'abc123', unfinished: '../precious' }),
+    );
+    expect(() => ensureCluster(own, fill)).toThrow(/left alone/);
+    expect(existsSync(outside)).toBe(true);
+  });
+
+  it('does not touch an incomplete `data` folder it has no record of', () => {
+    claimFolder(root);
+    mkdirSync(join(root, 'data'));
+    writeFileSync(join(root, 'data', 'theirs'), '');
+    expect(() => ensureCluster(root, fill)).toThrow(/left alone/);
+    expect(existsSync(join(root, 'data', 'theirs'))).toBe(true);
   });
 });
 

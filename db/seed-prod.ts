@@ -5,8 +5,8 @@ config();
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { eq } from 'drizzle-orm';
+import { assertTarget } from './environments';
 import * as schema from './schema';
-import { refuseSupabase } from './refuse-supabase';
 import { SEED_PHASES } from './seed-data/phases';
 import { SEED_PARTICIPATION_FACTORS } from './seed-data/participation-factors';
 import { SEED_PROGRAM_INFO } from './seed-data/program-info';
@@ -19,7 +19,7 @@ import { SEED_QUESTION_SETS } from './seed-data/question-sets';
  * Only seeds the program-wide reference data needed for the app to function:
  *   - program_info (singleton)
  *   - phases (4 program-wide phase labels)
- *   - participation_factors (12 participation factor library entries)
+ *   - participation_factors (the participation factor library)
  *   - question_sets of kind 'standard' or 'competency-core' (no cohort/intern fixtures)
  *
  * Does NOT seed: employers, roles, cohorts, interns, sample question sets tied
@@ -28,13 +28,9 @@ import { SEED_QUESTION_SETS } from './seed-data/question-sets';
  * Usage: only run once against fresh prod database (post-migrate).
  *   PROD_DATABASE_URL=... npx tsx db/seed-prod.ts
  */
-const databaseUrl = process.env.PROD_DATABASE_URL ?? process.env.DATABASE_URL;
-if (!databaseUrl) {
-  console.error('PROD_DATABASE_URL (or DATABASE_URL) is required');
-  process.exit(1);
-}
-
-refuseSupabase('PROD_DATABASE_URL or DATABASE_URL', databaseUrl);
+const urlName = process.env.PROD_DATABASE_URL ? 'PROD_DATABASE_URL' : 'DATABASE_URL';
+const databaseUrl = process.env[urlName];
+assertTarget(databaseUrl, ['production'], urlName);
 
 async function main() {
   const client = postgres(databaseUrl!, { max: 1 });

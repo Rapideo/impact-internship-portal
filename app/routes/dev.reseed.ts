@@ -1,53 +1,47 @@
-// SP7 Phase E2 — dev-only reseed action.
+// Dev-only: the "Reseed dev data" button in Settings → Program Info posts here, and this
+// runs `db/seed.ts`, the script behind `npm run db:seed`.
 //
-// Three layers of defense keep this off production:
-//   1. `app/routes.ts` spreads the route registration behind
-//      `import.meta.env.DEV` so production builds don't
-//      ship the route at all.
-//   2. Each handler below short-circuits to 404 when invoked in production
-//      (defense-in-depth in case a build leaks the route).
-//   3. The Settings → Program Info loader only emits the Danger Zone
-//      payload when `NODE_ENV !== 'production'`, so the button that POSTs
-//      here is invisible in prod.
-//
-// The action shells out to `npm run db:seed` rather than re-implementing
-// the TRUNCATE + reseed logic. `db/seed.ts` is a standalone script with a
-// guard that refuses to run against impact-prod's project ref — that
-// guard remains in force even if this route is somehow reached.
+// Kept off production three ways: `app/routes.ts` does not register the route in a
+// production build, the handlers below answer 404 in one, and the button is not shown.
+// Whatever the build, both this route and the script refuse any database that
+// `assertTarget` does not recognise as local or staging.
 
-import { data, redirect, type ActionFunctionArgs, type LoaderFunctionArgs } from 'react-router';
+import { redirect, type ActionFunctionArgs } from 'react-router';
 import { spawn } from 'node:child_process';
+import { assertTarget, SEED_TARGETS } from '../../db/environments';
 import { requireAdmin } from '~/lib/admin-guard.server';
 
 function refuseInProd(): never | void {
-  // `import.meta.env.DEV`, not `process.env.NODE_ENV`: the Lambda that serves a
-  // Netlify build has NODE_ENV unset, so the old check never fired anywhere.
+  // `import.meta.env.DEV`, not `process.env.NODE_ENV`: a server can run a production
+  // build with NODE_ENV unset, as Netlify's did, and the old check then never fired.
   if (!import.meta.env.DEV) {
     throw new Response('Not Found', { status: 404 });
   }
 }
 
-export async function loader({ request }: LoaderFunctionArgs) {
+export async function loader() {
   refuseInProd();
   // POST-only — block direct browser GETs.
-  void request;
   throw new Response('Method Not Allowed', { status: 405 });
 }
 
 export async function action({ request }: ActionFunctionArgs) {
   refuseInProd();
   const { headers } = await requireAdmin(request);
+  const finish = (outcome: 'done' | 'failed' | 'refused') =>
+    redirect(`/admin/settings/program-info?reseed=${outcome}`, { headers });
 
-  const cwd = process.cwd();
-  const isWindows = process.platform === 'win32';
-  const cmd = isWindows ? 'npm.cmd' : 'npm';
+  try {
+    assertTarget(process.env.DATABASE_URL, SEED_TARGETS);
+  } catch (err) {
+    console.error('[dev/reseed] refused:', (err as Error).message);
+    throw finish('refused');
+  }
 
   const result = await new Promise<{ code: number; output: string }>((resolve) => {
-    const child = spawn(cmd, ['run', 'db:seed'], {
-      cwd,
+    // Node itself rather than `npm`: Windows cannot start `npm.cmd` without a shell.
+    const child = spawn(process.execPath, ['--import', 'tsx', 'db/seed.ts'], {
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: process.env,
-      shell: false,
     });
     let output = '';
     child.stdout.on('data', (c: Buffer) => {
@@ -61,11 +55,9 @@ export async function action({ request }: ActionFunctionArgs) {
   });
 
   if (result.code !== 0) {
-    // Log on the server for debugging, surface a short toast flag downstream.
-    console.error('[dev/reseed] npm run db:seed failed', result.output);
-    return data({ ok: false, error: result.output.slice(-400) }, { headers, status: 500 });
+    console.error('[dev/reseed] the seed failed', result.output);
+    throw finish('failed');
   }
-
   console.log('[dev/reseed] reseed complete');
-  throw redirect('/admin/settings/program-info?reseeded=1', { headers });
+  throw finish('done');
 }

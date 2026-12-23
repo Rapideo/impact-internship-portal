@@ -10,7 +10,15 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import postgres from 'postgres';
@@ -20,7 +28,11 @@ const NAME = 'impact_test'; // the database and the login that owns it
 const ENV_FILE = join(process.cwd(), '.env.test.local');
 export const MARKER_FILE = 'impact-portal-local-db.json';
 
-type Marker = { password: string };
+type Marker = {
+  password: string;
+  /** The folder a cluster is being created in, recorded first so a later start may remove it. */
+  unfinished?: string;
+};
 
 /** The first folder holding a complete server. An install can have the programs but not `share`. */
 export function findPgBin(candidates: string[]): string {
@@ -42,6 +54,54 @@ export function readMarker(dir: string): Marker {
     throw new Error(`${dir} has no ${MARKER_FILE}, so it is not ours. It was left alone.`);
   }
   return JSON.parse(readFileSync(file, 'utf8')) as Marker;
+}
+
+/** Written whole or not at all, so an interruption cannot leave half a marker. */
+function writeMarker(dir: string, marker: Marker): void {
+  const temporary = join(dir, `${MARKER_FILE}.tmp`);
+  writeFileSync(temporary, JSON.stringify(marker));
+  renameSync(temporary, join(dir, MARKER_FILE));
+}
+
+/** Makes `dir` ours on first use, or if an earlier first use stopped before the marker. */
+export function claimFolder(dir: string): Marker {
+  mkdirSync(dir, { recursive: true });
+  if (readdirSync(dir).every((name) => name === `${MARKER_FILE}.tmp`)) {
+    writeMarker(dir, { password: randomBytes(24).toString('hex') });
+  }
+  return readMarker(dir);
+}
+
+/**
+ * Creates `data` in our folder unless it exists. `create` works in a folder with a random
+ * name that takes the final name only once complete, so an interrupted attempt is never
+ * mistaken for a database. The next start removes that attempt, by the name in the marker.
+ */
+export function ensureCluster(dir: string, create: (target: string) => void): void {
+  const data = join(dir, 'data');
+  if (existsSync(data)) {
+    if (existsSync(join(data, 'PG_VERSION'))) return;
+    throw new Error(`${data} is not a complete database. It was left alone: move it away first.`);
+  }
+  const { password, unfinished } = readMarker(dir);
+  if (unfinished) {
+    if (!/^new-[0-9a-f]{16}$/.test(unfinished)) {
+      throw new Error(`${MARKER_FILE} names a folder this script did not make. It was left alone.`);
+    }
+    try {
+      rmSync(join(dir, unfinished), { recursive: true, force: true });
+    } catch (cause) {
+      // Its initdb can outlive the start that was interrupted.
+      throw new Error('An earlier start is still finishing. Wait a minute, then try again.', {
+        cause,
+      });
+    }
+  }
+  const name = `new-${randomBytes(8).toString('hex')}`;
+  writeMarker(dir, { password, unfinished: name });
+  create(join(dir, name));
+  renameSync(join(dir, name), data);
+  writeMarker(dir, { password });
 }
 
 /** Sets KEY=value lines in an env file's text, leaving every other line as it is. */
@@ -141,14 +201,9 @@ async function ensureDatabase(password: string): Promise<void> {
 
 async function start(): Promise<void> {
   const { dir, bin, data, log } = paths();
-  if (!existsSync(dir)) {
-    mkdirSync(dir, { recursive: true });
-    const marker: Marker = { password: randomBytes(24).toString('hex') };
-    writeFileSync(join(dir, MARKER_FILE), JSON.stringify(marker));
-  }
-  const { password } = readMarker(dir);
+  const { password } = claimFolder(dir);
 
-  if (!existsSync(join(data, 'PG_VERSION'))) initCluster(bin, dir, data, password);
+  ensureCluster(dir, (target) => initCluster(bin, dir, target, password));
   if (!isRunning(bin, data)) await startServer(bin, data, log);
   await ensureDatabase(password);
 
