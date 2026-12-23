@@ -32,13 +32,13 @@ npm run db:seed                              # after the accounts: it gives them
 npm run dev                                  # http://localhost:5173
 ```
 
-In a new `.env.local`, set `SESSION_SECRET` and `BETTER_AUTH_SECRET`, and blank `RESEND_API_KEY` and `RESEND_FROM`. With the example
-values the app thinks email is on and tries to send.
+In a new `.env.local`, set `SESSION_SECRET` and `BETTER_AUTH_SECRET`. Leave the `RESEND_...` lines commented out, or the app thinks email is
+on and tries to send.
 
-`npm run dev` uses the database in `.env.local` unless the shell has another, and refuses one that is not local. Source
-`.env.test.local` first, every time.
+`npm run dev` uses the database in `.env.local` unless the shell has another, and refuses one that is not local: it starts,
+but every page is an error that says why. Source `.env.test.local` first, every time.
 
-`npm run db:seed:demo` adds enough made-up data to fill the reports. `npm run db:local:stop` stops the database.
+`npm run db:seed` wipes the data and runs on a local database only. `npm run db:seed:demo` adds enough made-up data to fill the reports. `npm run db:local:stop` stops the database.
 
 ## Tests
 

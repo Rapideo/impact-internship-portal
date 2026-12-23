@@ -41,7 +41,7 @@ Without one, the app does not start. Use staging to look at a change.
 3. **Open a PR.** CI runs five jobs: sanity checks, lint and typecheck (with a full build), unit tests, database tests, and browser
    tests. The PR cannot merge until CI passes.
 4. **Put it on staging.** Vercel does not do this by itself:
-   `git push --force origin <branch>:staging`. If the change needs a database change, apply that to staging first.
+   `git push --force origin <branch>:staging`. Check in Vercel that a new `staging` deployment shows your commit. If the change needs a database change, apply that to staging first.
 5. **Matt checks staging and approves.** Passing tests show that the code is correct, not that the change is right.
 6. **Merge**, with "Squash and merge". Vercel builds `main` and puts it live. There is no further button to press, so **merging is
    the release**.

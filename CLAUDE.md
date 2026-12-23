@@ -40,7 +40,7 @@ Check these before inventing answers about scope, field names or flows.
 
 ## Prototype
 
-The prototype does not live in this repo. The frozen 34-page prototype, its `app.js` API reference and full history are in `Rapideo/impact-prototype` (local clone `C:\Projects\impact-prototype\`, live at `impact-internship-portal.netlify.app`, its own Netlify site, which the migration does not touch). What remains here is `Prototypes/impact-prototype.zip` — an archive snapshot; don't unpack or edit it.
+The prototype does not live in this repo. The frozen 34-page prototype, its `app.js` API reference and full history are in `Rapideo/impact-prototype` (local clone `C:\Projects\impact-prototype\`, live at `impact-internship-portal.netlify.app`, its own Netlify site, which the migration does not touch). What remains here is `Prototypes/impact-prototype.zip` — an archive snapshot; don't unpack or edit it. The prototype keeps the old gold branding; do not restyle it.
 
 **Key prototype facts that the production rebuild inherits:**
 - Admin navbar order: Home · Interns · Assessments · Reports · Settings · admin-chip.
@@ -63,9 +63,7 @@ The prototype does not live in this repo. The frozen 34-page prototype, its `app
 
 **Logo files** (`public/`): `logo.svg` is the Equus mark as delivered — a *light-surface* logo (near-black wordmark, Equus-blue `#004081` tagline) that vanishes on the dark nav. `logo-reverse.svg` is our derived reversed variant (wordmark + tagline white, green "E" kept) and is what all six nav/footer components render, at 44px inside the 64px `.wordmark` band (the mark is ~4.4:1). `tests/components/BrandMark.test.tsx` pins the `src`/`alt` across all six. If Equus supplies an official reversed logo, drop it in as `logo-reverse.svg`. There is no `--gold` token or `--gold` class modifier any more — `.kpi-card--green`, `.pill--green`, `.toast--green`, `.modal__card--green`, `.barlist__fill--green`, and the `'green'` variant/tone/kind unions.
 
-Fonts (Google Fonts): Display **Archivo Black** · Body **IBM Plex Sans** · Micro/tabular **IBM Plex Mono**.
-
-The frozen prototype keeps the IMPACT gold branding; do not restyle it. The PDF guides carry their own copy of the tokens and the reversed logo.
+The PDF guides carry their own copy of the tokens and the reversed logo. Fonts (Google Fonts): Display **Archivo Black** · Body **IBM Plex Sans** · Micro/tabular **IBM Plex Mono**.
 
 ## Product rules to know (from PRD)
 
@@ -95,7 +93,7 @@ Branch `main`. GitHub: `https://github.com/Rapideo/impact-internship-portal.git`
 - **CI** (`.github/workflows/ci.yml`) runs on PRs to `main` and pushes to `main`. Five jobs: `Sanity checks (stub)`, `Lint & Typecheck` (also builds), `Vitest (unit)`, `Vitest (integration + RLS) on supabase start`, `Playwright`. The two database jobs use a plain `postgres:18` service container. The fourth job's name is out of date on purpose, because branch protection may match on it.
 - **PR workflow**: branch (`feat/`, `fix/`, `chore/`, `docs/`, `test/`, `refactor/`), push, `gh pr create`, green CI, **staging check (below)**, Matt's approval, `gh pr merge --squash --delete-branch`.
 - **STAGING BEFORE PRODUCTION: standing rule.** Nothing reaches production until Matt has seen it working on staging. This applies to every change, however small or well tested. Green CI proves the code is correct, not that the change is *right*.
-  - `main` is the production branch, so a plain merge goes to production first. Put the branch on staging instead: `git push --force origin <branch>:staging`. (Until cutover, `staging` belongs to the live site: never push this branch there. Between Task 13 and cutover push it to `vercel-staging`. Before Task 13 it has no staging.)
+  - `main` is the production branch, so a plain merge goes to production first. Put the branch on staging instead: `git push --force origin <branch>:staging`. Then check in Vercel that a new `staging` deployment shows this commit: Vercel may skip a commit it already built as a preview. The way out is in `docs/deployment.md`, "If staging does not show your commit". (Until cutover, `staging` belongs to the live site: never push this branch there. Between Task 13 and cutover push it to `vercel-staging`. Before Task 13 it has no staging.)
   - If the change needs a migration, apply it to the staging database first.
   - Merging is a production deploy. Get Matt's explicit approval every time. An earlier approval never carries over, nor does one given for another PR number.
   - After merging, reset staging: `git fetch origin && git push --force origin origin/main:staging`. Not the local `main`, which is usually behind. Otherwise `sync-staging.yml`, which moves `staging` along with `main`, fails, because it never overwrites a parked branch.
@@ -207,9 +205,8 @@ npm run dev                                  # http://localhost:5173; stop the d
 ### Sign-in and accounts
 
 - **Three roles.** Interns have no account: they are known by Intern ID and cohort (SP4 below). Admins and employers sign in with email and password. `profiles` holds role and employer.
-- `getAuthContext(request, headers)` in `app/lib/auth.server.ts` says who is signed in: `{ userId, email, role, employerId }` or null. It checks the session, account and profile in the database on every request, so a role change or deactivation applies at once.
+- `getAuthContext(request, headers)` in `app/lib/auth.server.ts` says who is signed in: `{ userId, email, role, employerId }` or null. It checks the session, account and profile in the database on every request, so a role change or deactivation applies at once. Admin loaders and actions call `requireAdmin(request)`.
 - **Return the `headers` you passed to `getAuthContext` or `requireAdmin` in every response, redirects and errors included.** They carry the session cookie when it is renewed. A dropped cookie once broke password reset everywhere for four months.
-- Admin loaders and actions call `requireAdmin(request)`.
 - **Better Auth's HTTP handler is not mounted, on purpose.** It would open a way around the sign-in limit. Call it only through `auth.server.ts`, `account-links.server.ts` and `users.server.ts`.
 - An account is an `auth.users` row plus a `profiles` row, always written together. A password is an `auth.accounts` row. Create accounts through `users.server.ts`, never by hand.
 - An account cannot sign in unless `email_verified` is true and `deactivated_at` is empty. `email_verified = false` means "invited".

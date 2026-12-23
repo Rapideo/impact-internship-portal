@@ -12,13 +12,15 @@ Plan: `docs/superpowers/plans/2026-12-22-vercel-neon-migration.md`. Runbook: `do
 - [ ] **Replace the published staging password** (Task 13). The password of the shared demo admin is printed in the Quick Start guide
       and is the default in the capture scripts, all public. The demo employer uses the same one. Replace it on the new staging before
       its address opens to anyone without a Vercel login.
+- [ ] **Try the final export early** (Task 13): `pg_dump` of both Supabase projects, accounts included. Nobody has tried it yet, and the
+      projects are deleted later on the strength of it.
 - [ ] **Decide the production address** (Matt, before Task 14). It is needed for `APP_URL`, the logo in emails, and the guides.
 - [ ] **Production cutover** (Task 14). Needs Matt's go-ahead.
 - [ ] **Update and re-render the guides** (Task 15). Their READMEs list what is out of date.
 - [ ] **Clean up 30 days after cutover** (Task 15). First check that nothing was added to `impact-prod` after the copy, and
       take a final export of both Supabase projects. Store it where Matt agrees (never in this repo) and check that it opens. Then,
-      with Matt's separate approval for each, delete the Netlify app site, `impact-dev` and `impact-prod`. Then remove `keepalive.yml`, `netlify.toml`, `supabase/templates/`, the Supabase entries in `.mcp.json`, and the
-      copy script. The prototype's Netlify site stays.
+      with Matt's separate approval for each, delete the Netlify app site, `impact-dev` and `impact-prod`. Then remove `keepalive.yml`,
+      `netlify.toml`, `supabase/templates/`, the Supabase entries in `.mcp.json`, and the copy script. The prototype's Netlify site stays.
 
 ## Client punchlist 9.11.26 (Koehler Partners / IMPACT program team)
 

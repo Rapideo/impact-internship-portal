@@ -83,16 +83,32 @@ unset DST
 
 1. Get CI green on the PR.
 2. If there is a migration, apply it to staging.
-3. Put the branch on staging: `git push --force origin <branch>:staging`.
+3. Put the branch on staging: `git push --force origin <branch>:staging`. **Check in Vercel: a new deployment says `staging` and shows
+   this commit.** If not, see "If staging does not show your commit". Otherwise Matt approves the wrong version.
 4. Matt checks it there and approves.
 5. If there is a migration that adds things: get Matt's approval for this production write, take a Neon snapshot, then apply it.
 6. Merge, on Matt's approval for this PR. Merging deploys to production.
 7. If there is a migration that removes things, apply it now, with the same approval and snapshot.
 8. Reset staging: `git fetch origin && git push --force origin origin/main:staging`. Push `origin/main`, not your local `main`, which is
-   usually behind.
+   usually behind. Check as in step 3.
 
 **Bad deploy:** in Vercel, open the last good production deployment and use Instant Rollback. This changes the code only. The
 database keeps its schema and data. **After a rollback, new merges do not go live until you promote a deployment.**
+
+### If staging does not show your commit
+
+Vercel may not build a commit it has already built, for example as a preview of the same branch or as Production. Give staging a commit of
+its own, one line at a time. `<source>` is your branch, or `origin/main` when you reset staging:
+
+```bash
+git switch --detach <source>
+git commit --allow-empty -m "chore: deploy staging"
+git push --force origin HEAD:staging
+git switch -
+```
+
+Check again that the new deployment says `staging`. Until the next reset, staging is one empty commit away from `main`, so the job
+`Sync staging branch` fails after a merge. The reset repairs that.
 
 ## Accounts and email
 
@@ -189,6 +205,7 @@ Notes marked with a letter are under the steps.
 29. Sign in as the demo admin with the old password. (E)
 30. In Settings → Users → Manage, use **Create reset link** for the demo admin, the demo employer, and every other account that may
     still have the published password. Open each link in a private window, because using a link signs you out, and set a new password.
+    Sign in to Vercel in that window first: the address is still behind its login.
 31. Check: the old password is refused for each of them.
 32. Give the new passwords to Matt, outside this repo.
 33. In `docs/quick-start-guide/quick-start-guide.html`, change the password on the access card to `Shared with your invite`,
@@ -200,7 +217,10 @@ Notes marked with a letter are under the steps.
 **Check, then ask Matt**
 
 37. Go through "Checks on staging" below.
-38. **GATE.** Give Matt the address and a short checklist. Wait for his sign-off.
+38. Try the final export now, for both Supabase projects. See "Final export". It is needed only after cutover, but a problem with
+    permissions or versions must show up while there is time to solve it.
+39. **GATE.** Give Matt the address and a short checklist. Wait for his sign-off.
+40. Tell the testers to use the new staging address. What they enter on the old one after step 23 does not come across.
 
 Notes:
 
@@ -244,19 +264,22 @@ Notes:
 1. **GATE.** Agree the production address with Matt, and get his go-ahead to start.
 2. Bring the branch up to date: `git fetch origin && git merge origin/main`.
 3. Change `EMAIL_LOGO_URL` in `app/emails/_layout.tsx` to the new address, and commit.
-4. Push to the PR and to staging:
+4. Push to staging first. Wait until Vercel has started that build, then push to the PR:
 
    ```bash
-   git push origin feat/vercel-neon-migration
    git push origin feat/vercel-neon-migration:vercel-staging
+   git push origin feat/vercel-neon-migration
    ```
 
-5. Check: CI is green, and staging shows this commit.
+5. Check: CI is green, and staging shows this commit. If staging does not, use the commands in Task 13, step 27, then push to the PR
+   again.
 6. **GATE.** Matt looks at staging again, because the code changed since his sign-off.
 7. Run the SQL in "Counting the live data". If there are real interns or submissions, stop, and agree with Matt a time when nobody uses
    the site.
-8. Stop Netlify's automatic builds for the app site, `main` and `staging`. Do not touch the prototype's Netlify site.
-9. Look for build hooks on the Netlify app site, and remove them with Matt's OK. They ignore the `ignore` line in `netlify.toml`.
+8. On the Netlify app site, under Project configuration → Developer settings → Continuous deployment → Build settings, set Build status to
+   **Stopped builds**. This covers the whole app site, staging included. Do not touch the prototype's Netlify site.
+9. Look for build hooks on the Netlify app site, and remove them with Matt's OK. They do nothing while builds are stopped, but once
+   builds are on again they ignore the `ignore` line in `netlify.toml`.
 10. Check: the live site still answers.
 11. In Vercel, attach the production address to Production. Check: Vercel shows the domain as valid.
 12. Set the Production variables as in Task 13, steps 17 to 19, with `--environment production`, the production address and the pooled
@@ -266,14 +289,14 @@ Notes:
 
 **Fill the production database**
 
-14. **GATE.** Get Matt's approval for the production writes in steps 15 to 20.
+14. **GATE.** Get Matt's approval for the production writes in steps 15 to 17.
 15. Create the tables and access rules on Neon's main branch. See "Working on a remote database".
 16. Check the access rules, then set the time limit for queries. See "Checking the access rules" and "Limiting how long a query may run".
-17. In Neon, switch on the snapshot schedule and take a snapshot named `before-copy`. Check: it is in the list.
+17. In Neon, switch on the snapshot schedule and take a snapshot named `before-copy` with today's date. Check: it is in the list.
 18. Do the dry run of the production copy. See "Copying the data". **Do not run `db:seed-prod`**: the copy would then refuse.
 19. Tell the people who use the old site: **from now until the redirect in step 35, nothing entered there comes across.** Then run
     "Counting the live data" and keep the result.
-20. Do the copy with `--apply`. Keep the output.
+20. **GATE.** Show Matt the output of the dry run. On his approval now, do the copy with `--apply`. Keep the output.
 21. Run "Counting the live data" again. If it differs from step 19, stop. See "Copying again".
 
 **Switch**
@@ -292,23 +315,12 @@ Notes:
 **Staging and redirect**
 
 31. Reset staging: `git fetch origin && git push --force origin origin/main:staging`. Check: a new deployment says `staging`, and the
-    staging address serves it. If there is none, see (F).
+    staging address serves it. If there is none, see "If staging does not show your commit".
 32. Delete the old branch: `git push origin --delete vercel-staging`.
 33. Open the address of an ordinary preview, from any other branch, in a private window. Check: it asks for a Vercel login.
 34. Run "Counting the live data" again. If it differs from step 19, stop: agree with Matt how to move what was added.
-35. **GATE.** When Matt confirms that production is good, redirect the Netlify app site to the new address. Check: the old address leads
-    to the new one. This ends the simple rollback.
-
-Note **(F)**: Vercel may not build a commit twice, and `main` was just built for Production. Give staging a commit of its own:
-
-```bash
-git switch --detach origin/main
-git commit --allow-empty -m "chore: deploy staging"
-git push --force origin HEAD:staging
-git switch -
-```
-
-The next staging reset removes it again.
+35. **GATE.** When Matt confirms that production is good, run "Counting the live data" once more, just before the redirect. Stop if it
+    differs from step 19. Then redirect the old address. See "Redirecting the old address". This ends the simple rollback.
 
 ## Task 15: after cutover
 
@@ -325,12 +337,30 @@ The next staging reset removes it again.
 
 The live site is untouched, so nothing has to be undone there.
 
-1. **Switch Netlify's builds for `main` and `staging` back on.** Until then, the live site cannot be fixed or updated. Check: Netlify
-   shows builds as active.
+1. **On Netlify, set Build status back to Active builds** (Task 14, step 8). Until then, the live site cannot be fixed or updated.
 2. Tell the people from step 19 that they can keep using the old site.
 3. If the Ignored Build Step was already cleared, set it again (Task 13, step 12).
 4. If the `staging` environment already tracks `staging`, point it back at `vercel-staging`.
 5. Before the next attempt: if the copy was already applied, follow "Copying again". Otherwise start again at Task 14, step 1.
+
+## Redirecting the old address
+
+The app site on Netlify is replaced by one that holds only a redirect. **Do this in an empty folder outside this repo.** In the repo folder,
+`netlify deploy` would build and publish the new app on Netlify. In Git Bash, one line at a time:
+
+```bash
+mkdir /c/Projects/portal-redirect && cd /c/Projects/portal-redirect
+printf '%s\n' '/* https://<production address>/:splat 302!' > _redirects
+netlify deploy --no-build --dir . --site 6e071577-7adb-4cae-82d6-b2b2b66a47aa
+netlify deploy --prod --no-build --dir . --site 6e071577-7adb-4cae-82d6-b2b2b66a47aa
+```
+
+- If `mkdir` or `cd` fails, stop: you are still in the old folder.
+- The third line makes a draft and prints its address. Check: it leads to the new site. Only then run the last line, which replaces the live
+  site.
+- Check: `https://impact-portal-app.netlify.app/login` leads to the login page on the new address.
+- This works while builds are stopped. Leave them stopped.
+- **To undo it:** in Netlify, under Deploys, open the last deploy before the redirect and select **Publish deploy**.
 
 ## Checking the access rules
 
@@ -367,7 +397,7 @@ Expected: `20s`, then after 20 seconds `canceling statement due to statement tim
 connections: wait a few minutes and try again.
 
 The scripts use the same login, so a migration that needs longer must start with `SET LOCAL statement_timeout = 0`. A new Neon branch
-takes the limit over from its parent. Check it again after restoring a snapshot.
+takes the limit over from its parent.
 
 ## Counting the live data
 
@@ -426,7 +456,9 @@ unset SRC DST
 - It refuses while any `PG...` variable is set. Unset the ones it names.
 - "The target is not empty" on production has no override, on purpose. Find out what is there.
 - **"Interns with more than one live exit survey"** stops the copy, dry run included. The new database allows one live exit survey per
-  intern. Show Matt which ones they are, and let him choose which to keep. Mark the others as deleted (`deleted_at`) in the old
+  intern. On 2026-12-23 neither old database had such an intern. To find them:
+  `SELECT intern_id, count(*) FROM public.assessment_submissions WHERE type = 'exit-employer-survey' AND deleted_at IS NULL GROUP BY 1 HAVING count(*) > 1;`
+  Show Matt which ones they are, and let him choose which to keep. Mark the others as deleted (`deleted_at`) in the old
   database, with his approval for that write, then start the copy again.
 - Not copied: sessions, unused links, and attempt counters. Everyone signs in again. Send pending invites again.
 - The output counts the accounts with a password but an unconfirmed email. They need a new link.
@@ -437,10 +469,27 @@ unset SRC DST
 Production has no `--replace`, on purpose. If the copy must be done again, for example because something was entered on the old site after
 it, or after a rollback:
 
-1. Ask Matt what to do with anything already entered on the new site. The next step deletes it.
-2. **GATE.** With Matt's approval at that moment, restore Neon's main branch to the snapshot `before-copy`.
-3. Check that the endpoint id of the main branch is still the one in `NEON_ENDPOINTS` and in the Production variable.
+1. Ask Matt what to do with anything already entered on the new site. The next step takes it out of the database.
+2. **GATE.** With Matt's approval at that moment, restore Neon's main branch to the newest `before-copy` snapshot. Use a one-step restore.
+3. Go through "After restoring a Neon snapshot".
 4. Go on from Task 14, step 2. Skip only what you have checked is still in place. Netlify's builds in particular may be on again.
+   **Always take the new snapshot in step 17:** Neon can restore a snapshot in this way only once.
+
+## After restoring a Neon snapshot
+
+Do this before you trust the app or a script again.
+
+1. Check that the endpoint id of the restored branch is still the one in `NEON_ENDPOINTS`. If it is not, stop every script, correct the
+   list, and commit.
+2. Take the pooled URL from Neon again and connect with it, as in "Limiting how long a query may run". Check: it connects and shows `20s`.
+   If it shows `0`, set the limit again.
+3. If the branch is **protected** in Neon, every login has a new password now. Set `DATABASE_POOL_URL` in Vercel again (Task 13, step 18,
+   for the right environment) and deploy; during a cutover, the merge is that deploy. Vercel does not show the value it holds, so also do
+   this when you are not sure.
+4. Repeat "Checking the access rules".
+5. If the app is running, sign in once.
+
+Neon keeps the replaced data as a branch named `... (old)`. It holds personal data. Delete it when Matt agrees that nothing in it is needed.
 
 ## Rollback of the cutover
 
@@ -452,19 +501,34 @@ the old address works the whole time.
    entering data there.
 3. **Repeat on the old site, at once, any deactivation made on the new one.** Those people can still sign in there. Then repeat new
    accounts and changed roles. Password changes made on the new site do not exist on the old one either.
-4. Set the Ignored Build Step again (Task 13, step 12), so that Vercel does not build the old code.
+4. Set the Ignored Build Step again (Task 13, step 12), so that Vercel does not build the old code from `main`. A paused project builds
+   nothing, staging included, but it may be resumed later.
 5. Open a PR that reverts the merge. Merge it with green CI and Matt's approval. The old address works meanwhile, so there is no hurry.
-6. Switch Netlify's builds for `main` and `staging` back on. Check: the next build succeeds, and the old address still works.
-7. Decide with Matt about data entered on the new site. It is only in Neon, and there is no script to copy it back.
+6. On Netlify, set Build status back to **Active builds**. That starts no build, so use **Trigger deploy** for `main`. Check: the build
+   succeeds, and the old address still works.
+7. Reset staging: `git fetch origin && git push --force origin origin/main:staging`.
+8. Decide with Matt about data entered on the new site. It is only in Neon, and there is no script to copy it back.
 
-After the redirect: remove the redirect first, then do the same. More will have been entered on the new site by then, so ask Matt before
-anything else.
+After the redirect: undo it first (see "Redirecting the old address"), then do the same. More will have been entered on the new
+site by then, so ask Matt before anything else.
 
-To try the cutover again, unpause the project, bring the migration back with a PR that reverts the revert, and follow "Copying again".
+### Trying the cutover again
+
+Bringing the migration back to `main` is itself the cutover, so it comes last.
+
+1. Open a PR that reverts the revert. **Do not merge it.** Use this PR and its branch wherever Task 14 names the migration PR or
+   `feat/vercel-neon-migration`.
+2. Keep the project paused, and do steps 1 to 3 of "Copying again". The new site's database is then empty.
+3. Only now, resume the project in Vercel: a paused project cannot build staging. Check: signing in on the new address is refused. With no
+   accounts and no interns in the database, nobody can enter anything there.
+4. Point the `staging` environment back at `vercel-staging`.
+5. Go on with step 4 of "Copying again", through every gate of Task 14. From the copy in step 20 on, the new address works again with real
+   data, so do not wait long before the merge. If you must stop, pause the project again.
 
 ## Final export
 
-Before the Supabase projects are deleted. In Git Bash, one line at a time, for each project. `<folder>` is outside this repo.
+Twice for each Supabase project: a trial during Task 13, and the real one before the project is deleted. In Git Bash, one line at a time.
+`<folder>` is outside this repo. It only reads the database.
 
 ```bash
 read -rsp 'Supabase URL: ' SRC; echo
@@ -473,7 +537,19 @@ unset SRC
 "/c/Program Files/PostgreSQL/18/bin/pg_restore" --file=/dev/null '<folder>/impact-prod.dump' && echo readable
 ```
 
-The last line reads the whole file and prints `readable`. The file holds personal data and password hashes, so keep it encrypted, where
+The last line reads the whole file and prints `readable`. Then check that the accounts and the assessments are in it:
+
+```bash
+"/c/Program Files/PostgreSQL/18/bin/pg_restore" --list '<folder>/impact-prod.dump' | grep -E 'TABLE DATA (auth users|public assessment_submissions) '
+```
+
+Expected: two lines. If `pg_dump` stops on a table in `auth` that it may not read, note which one and tell Matt. The accounts are in
+`auth.users` and `auth.identities`. Export those two in a second file, with `--table=auth.users --table=auth.identities` instead of both
+`--schema` options, and leave `--schema=auth` out of the first.
+
+After the trial, delete the files, or keep them where Matt agrees. The trial does not replace the real export: later changes are missing.
+
+The file holds personal data and password hashes, so keep it encrypted, where
 Matt agrees. It does not include Supabase's own settings or email templates.
 
 ---
