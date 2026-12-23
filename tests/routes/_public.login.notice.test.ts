@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import { loginNotice } from '~/routes/_public.login';
 
-const notice = (qs: string) => loginNotice(new URLSearchParams(qs));
+const notice = (qs: string, canEmail = true) => loginNotice(new URLSearchParams(qs), canEmail);
 
 describe('loginNotice', () => {
   it('confirms a completed password reset', () => {
@@ -27,6 +27,13 @@ describe('loginNotice', () => {
     expect(notice('error=link-invalid')).toEqual({
       tone: 'danger',
       message: 'That link has expired or has already been used. Request a new one.',
+    });
+  });
+
+  it('sends people to their administrator for a new link when the portal sends no email', () => {
+    expect(notice('error=link-invalid', false)).toEqual({
+      tone: 'danger',
+      message: 'That link is no longer valid. Ask your administrator for a new one.',
     });
   });
 

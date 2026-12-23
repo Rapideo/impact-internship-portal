@@ -14,10 +14,12 @@ import {
   Link,
   redirect,
   useActionData,
+  useLoaderData,
   useNavigation,
   useSearchParams,
 } from 'react-router';
 import { getAuthContext, signIn } from '~/lib/auth.server';
+import { emailConfigured } from '~/lib/email.server';
 import { LOGIN_LIMIT_MESSAGE } from '~/lib/login-throttle.server';
 import { BUSY_MESSAGE } from '~/lib/password.server';
 import type { Route } from './+types/_public.login';
@@ -49,7 +51,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   if (auth) {
     throw redirect(auth.role === 'admin' ? '/admin' : '/employer', { headers });
   }
-  return data(null, { headers });
+  return data({ canEmail: emailConfigured() }, { headers });
 }
 
 export async function action({ request }: Route.ActionArgs) {
@@ -86,7 +88,7 @@ export interface LoginNotice {
 }
 
 /** Notices other routes redirect here with. Exported for test. */
-export function loginNotice(params: URLSearchParams): LoginNotice | null {
+export function loginNotice(params: URLSearchParams, canEmail: boolean): LoginNotice | null {
   if (params.get('reset') === 'ok') {
     return { tone: 'success', message: 'Password updated. Sign in with your new password.' };
   }
@@ -101,7 +103,9 @@ export function loginNotice(params: URLSearchParams): LoginNotice | null {
     case 'link-invalid':
       return {
         tone: 'danger',
-        message: 'That link has expired or has already been used. Request a new one.',
+        message: canEmail
+          ? 'That link has expired or has already been used. Request a new one.'
+          : 'That link is no longer valid. Ask your administrator for a new one.',
       };
     case 'no-employer':
     case 'employer-missing':
@@ -116,7 +120,8 @@ export default function Login() {
   const navigation = useNavigation();
   const isSubmitting = navigation.state === 'submitting';
   const [searchParams] = useSearchParams();
-  const notice = loginNotice(searchParams);
+  const { canEmail } = useLoaderData<typeof loader>();
+  const notice = loginNotice(searchParams, canEmail);
 
   return (
     <>

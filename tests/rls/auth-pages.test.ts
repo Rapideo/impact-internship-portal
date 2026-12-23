@@ -159,6 +159,18 @@ describe('/login', () => {
     expect(alertIn(await signInAs(ADMIN.email))).toBe(THROTTLED);
   });
 
+  it('says how to get a new link: by asking for one, or without email from an admin', async () => {
+    const path = '/login?error=link-invalid';
+    const byAdmin = 'That link is no longer valid. Ask your administrator for a new one.';
+    expect(alertIn(await visit(path))).toBe(byAdmin);
+    vi.stubEnv('RESEND_API_KEY', 'made-up');
+    expect(alertIn(await visit(path))).toBe(byAdmin); // email needs both variables
+    vi.stubEnv('RESEND_FROM', 'portal@example.com');
+    expect(alertIn(await visit(path))).toBe(
+      'That link has expired or has already been used. Request a new one.',
+    );
+  });
+
   it('needs both fields', async () => {
     expect(alertIn(await visit('/login', { email: ' ', password: PASSWORD }))).toBe(
       'Email and password are required.',
