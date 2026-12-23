@@ -139,7 +139,20 @@ describe('the pair', () => {
 });
 
 describe('connections', () => {
-  it('check the certificate, whatever the URL says, and take nothing from the environment', () => {
+  // `pg` reads these for whatever a connection leaves out, and some cannot be given to it.
+  it.each(['PGOPTIONS', 'PGREPLICATION', 'PGHOST', 'PGPORT', 'PGSSLMODE', 'PgOptions'])(
+    'are refused while %s is set, by name only',
+    (name) => {
+      const env = { SOURCE_DATABASE_URL: direct(DEV), DATABASE_URL: STAGING };
+      const message = messageOf(() => databaseUrls('staging', { ...env, [name]: 'made-up' }));
+      expect(message).toContain(name);
+      expect(message).not.toContain('made-up');
+      const others = { [name]: '', PG_BIN: 'made-up' }; // PG_BIN is for db:local:start
+      expect(messageOf(() => databaseUrls('staging', { ...env, ...others }))).toBe('accepted');
+    },
+  );
+
+  it('check the certificate, whatever the URL says, and name every part', () => {
     const { ssl, ...parts } = connectionTo('X', `${STAGING}?sslmode=disable`, 'made-up CA');
     expect(ssl).toEqual({ rejectUnauthorized: true, ca: 'made-up CA' });
     expect(parts).toEqual({
@@ -185,6 +198,17 @@ describe('options', () => {
   it.each([[[]], [['--target', 'local']], [['--target']], [['--force']], [[direct(DEV)]]])(
     'refuse %j with the usage only',
     (args) => expect(messageOf(() => parseOptions(args))).toMatch(/^Usage: .*\[--replace\]$/),
+  );
+});
+
+describe('repeated options', () => {
+  it.each([
+    [['--target=staging', '--target=production']],
+    [['--target=staging', '--target', 'staging']],
+    [['--target=staging', '--apply', '--apply']],
+    [['--target=staging', '--replace', '--replace']],
+  ])('are refused: %j', (args) =>
+    expect(messageOf(() => parseOptions(args))).toMatch(/^Give each option once\. Usage: /),
   );
 });
 
@@ -281,7 +305,22 @@ describe('accounts', () => {
     expect(credentials).toHaveLength(1);
     expect(credentials[0]!.slice(1, 4)).toEqual([id, id, 'credential']);
     expect(credentials[0]).toContain(HASH);
-    expect(counts).toEqual({ active: 1, invited: 0, deactivated: 0, unusableEmails: 0 });
+    expect(counts).toEqual({
+      active: 1,
+      invited: 0,
+      deactivated: 0,
+      unconfirmed: 0,
+      unusableEmails: 0,
+    });
+  });
+
+  it('are counted if their password is left behind because the email is unconfirmed', () => {
+    const others = [
+      account({ id: '2', email: 'two@example.com', confirmed: false }),
+      account({ id: '3', email: 'three@example.com', confirmed: false, banned: true }),
+      account({ id: '4', email: 'four@example.com', confirmed: false, password: '' }),
+    ];
+    expect(convert(account(), ...others).counts.unconfirmed).toBe(2);
   });
 
   it.each([
@@ -352,6 +391,7 @@ describe('npm run db:copy', () => {
     process.argv = argv;
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
+    vi.doUnmock('../../scripts/copy-data');
   });
   async function run(args: string[], source?: string, target?: string) {
     vi.stubEnv('SOURCE_DATABASE_URL', source);
@@ -383,6 +423,35 @@ describe('npm run db:copy', () => {
     vi.stubEnv('SOURCE_CA_FILE', 'no-such-file.crt');
     expect(await run(['--target=staging'], direct(DEV), STAGING)).toContain('SOURCE_CA_FILE');
     expect(Client).not.toHaveBeenCalled();
+  });
+
+  it('refuses while PGOPTIONS is set', async () => {
+    vi.stubEnv('PGOPTIONS', '-c made_up=1');
+    expect(await run(['--target=staging'], direct(DEV), STAGING)).toContain('PGOPTIONS');
+    expect(Client).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['staging', direct(DEV), `db.${DEV}.supabase.co`, STAGING],
+    ['production', direct(PROD), `db.${PROD}.supabase.co`, PRODUCTION],
+  ])('copies from Supabase to Neon for %s, not back', async (environment, source, host, target) => {
+    const copyData = vi.fn().mockResolvedValue(undefined);
+    vi.doMock('../../scripts/copy-data', () => ({ copyData }));
+    vi.stubEnv('SOURCE_DATABASE_URL', source);
+    vi.stubEnv('DATABASE_URL', target);
+    process.argv = ['node', 'script', `--target=${environment}`];
+    await import('../../scripts/copy-from-supabase');
+    await vi.waitFor(() => expect(exit.mock.calls).toEqual([[0]]));
+    const ssl = { rejectUnauthorized: true, ca: undefined };
+    expect(copyData.mock.calls).toEqual([
+      [
+        expect.objectContaining({
+          environment,
+          source: expect.objectContaining({ host, ssl }),
+          target: expect.objectContaining({ host: new URL(target).hostname, ssl }),
+        }),
+      ],
+    ]);
   });
 
   it('goes on to connect, checking certificates, for the right pair', async () => {

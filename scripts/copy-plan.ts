@@ -48,10 +48,11 @@ export interface CopyOptions {
 const USAGE = 'Usage: npm run db:copy -- --target staging|production [--apply] [--replace]';
 
 export function parseOptions(args: string[]): CopyOptions {
-  let values;
+  let values, tokens;
   try {
-    ({ values } = parseArgs({
+    ({ values, tokens } = parseArgs({
       args,
+      tokens: true,
       options: {
         target: { type: 'string' },
         apply: { type: 'boolean', default: false },
@@ -61,6 +62,9 @@ export function parseOptions(args: string[]): CopyOptions {
   } catch {
     throw new CopyError(USAGE); // the original quotes the arguments, which may be a URL
   }
+  const given = tokens.map((token) => (token.kind === 'option' ? token.name : ''));
+  // Otherwise the last one would win, without a word.
+  if (new Set(given).size < given.length) throw new CopyError(`Give each option once. ${USAGE}`);
   const { target, apply, replace } = values;
   if (target !== 'staging' && target !== 'production') throw new CopyError(USAGE);
   refuseReplacingProduction(target, replace);
@@ -102,11 +106,25 @@ export function identifySource(url: string): Environment | null {
   return null;
 }
 
+/**
+ * `pg` fills in what a connection leaves out from these. `connectionTo` names most of it, but
+ * `options` and `replication` cannot be given as empty.
+ */
+function refusePostgresVariables(env: Record<string, string | undefined>): void {
+  const set = Object.keys(env).filter((name) => /^PG[A-Z]/i.test(name) && env[name]);
+  if (set.length) {
+    throw new CopyError(
+      `These variables can change how a connection is made. Unset them first: ${set.join(', ')}.`,
+    );
+  }
+}
+
 /** The two URLs, once both are known to belong to `environment`. */
 export function databaseUrls(
   environment: Environment,
   env: Record<string, string | undefined>,
 ): { source: string; target: string } {
+  refusePostgresVariables(env);
   const { SOURCE_DATABASE_URL: source, DATABASE_URL: target } = env;
   if (!source) throw new CopyError('SOURCE_DATABASE_URL is not set.');
   const found = identifySource(source);
@@ -133,7 +151,7 @@ export function databaseUrls(
 
 /**
  * How to connect to a remote database. In parts, because a URL can switch off certificate
- * checks (`sslmode`) and a driver fills in whatever is missing from the environment.
+ * checks (`sslmode`). Every part is required, as `pg` looks for a missing one elsewhere.
  */
 export function connectionTo(name: string, url: string, ca?: string): ClientConfig {
   const { hostname: host, port, username, password, pathname } = new URL(url);
@@ -341,6 +359,8 @@ export function convertAccounts(accounts: SourceAccount[], now: string) {
     active: count(accounts, (a) => active(a) && !a.banned),
     invited: count(accounts, (a) => !active(a) && !a.banned),
     deactivated: count(accounts, (a) => a.banned),
+    /** Their password is left behind, so they need a new link. */
+    unconfirmed: count(accounts, (a) => !!a.password && !a.confirmed),
     /** Better Auth refuses to sign these in, whatever the password. */
     unusableEmails: count(emails, (email) => !z.email().safeParse(email).success),
   };

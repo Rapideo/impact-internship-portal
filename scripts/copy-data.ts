@@ -72,11 +72,15 @@ async function connect(side: Side, config: pg.ClientConfig): Promise<pg.Client> 
   }
 }
 
-/** Runs `work` in one transaction on a connection of its own, and always closes that. */
+/**
+ * Runs `work` in one transaction on a connection of its own, and always closes that.
+ * `ifUnconfirmed` says how things stand if the connection is lost while committing.
+ */
 async function inTransaction<T>(
   side: Side,
   config: pg.ClientConfig,
   begin: string,
+  ifUnconfirmed: string,
   work: (query: Query) => Promise<T>,
 ): Promise<T> {
   const client = await connect(side, config);
@@ -97,8 +101,7 @@ async function inTransaction<T>(
     } catch (err) {
       throw new CopyError(
         `The ${side} did not confirm the end of the transaction (${describeFailure(err)}). ` +
-          'If this was with --apply, the target now holds all of the copy or none of it: run ' +
-          'again without --apply to see which.',
+          ifUnconfirmed,
       );
     }
     if (ended !== 'COMMIT') throw new CopyError(`The ${side} refused to commit.`);
@@ -117,7 +120,7 @@ export async function readOnly<T>(
   config: pg.ClientConfig,
   work: (query: Query) => Promise<T>,
 ): Promise<T> {
-  return inTransaction(side, config, READ_ONLY, async (query) => {
+  return inTransaction(side, config, READ_ONLY, 'Nothing was written.', async (query) => {
     const step = `Making the ${side} read-only`;
     await query(step, 'SET LOCAL default_transaction_read_only = on');
     const [state] = await query(
@@ -328,6 +331,10 @@ export async function copyData(request: CopyRequest): Promise<void> {
       `Accounts: ${accounts.active} active, ${accounts.invited} invited, ` +
         `${accounts.deactivated} deactivated.`,
     );
+    log(
+      'Accounts with a password but an unconfirmed email, which need a new link: ' +
+        `${accounts.unconfirmed}.`,
+    );
     log(`Interns with more than one live exit survey: ${repeatedExitSurveys}.`);
     if (accounts.unusableEmails) {
       log(`Accounts whose address the sign-in page does not accept: ${accounts.unusableEmails}.`);
@@ -354,7 +361,11 @@ export async function copyData(request: CopyRequest): Promise<void> {
     log(`Checks passed. Nothing was written${replace ? ' or deleted' : ''}: add --apply to copy.`);
     return;
   }
-  await inTransaction('target', request.target, READ_WRITE, work);
+  const ifUnconfirmed = replace
+    ? 'The target holds either what was there before it, or the copy. Row counts may not tell ' +
+      'which, so run the same command again.'
+    : 'The target holds all of the copy or none of it. Run again without --apply to see which.';
+  await inTransaction('target', request.target, READ_WRITE, ifUnconfirmed, work);
   log('Copied. Row counts and checksums:');
   for (const { name } of WRITTEN_TABLES) line(name, rows[name]!.length, 'pass');
 }

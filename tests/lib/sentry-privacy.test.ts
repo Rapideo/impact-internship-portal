@@ -252,6 +252,7 @@ describe('an error nobody caught', () => {
     ['started twice', '23505'],
     ['unreadable', '[unreadable error]'],
     ['unprintable', 'could not be printed'],
+    ['broken console', ''],
   ])(
     'stops the process after reporting: %s',
     (kind, printed) => {

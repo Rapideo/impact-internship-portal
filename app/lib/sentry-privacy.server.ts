@@ -85,7 +85,11 @@ function print(...args: unknown[]): void {
   try {
     console.error(...args);
   } catch {
-    console.error('An error could not be printed.');
+    try {
+      console.error('An error could not be printed.');
+    } catch {
+      // The console itself is broken. Reporting and stopping matter more.
+    }
   }
 }
 

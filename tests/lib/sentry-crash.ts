@@ -48,7 +48,12 @@ const unprintable = () =>
 if (kind === 'rejection') void Promise.reject(databaseError());
 else if (kind === 'unprintable rejection') void Promise.reject(unprintable());
 else if (kind === 'unprintable') fail(unprintable());
-else if (kind === 'unreadable') {
+else if (kind === 'broken console') {
+  console.error = () => {
+    throw new Error('closed');
+  };
+  fail(databaseError());
+} else if (kind === 'unreadable') {
   fail(
     Object.defineProperty(new Error('x'), 'message', {
       get() {

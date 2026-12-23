@@ -320,6 +320,7 @@ describe('db:copy', { timeout: 30_000 }, () => {
       { email: 'ban-over@example.com', ...active, own: true, created },
     ]);
     expect(output.join('\n')).toContain('Accounts: 3 active, 3 invited, 1 deactivated.');
+    expect(output.join('\n')).toMatch(/password but an unconfirmed email.*: 1\./);
   });
 
   it('lets people sign in to the app with the password they had', async () => {
@@ -396,15 +397,44 @@ describe('db:copy', { timeout: 30_000 }, () => {
   });
 
   it('does not claim success if the connection drops while committing', async () => {
-    await withTarget(
+    await withLostCommit(() =>
+      expectRefusal(/did not confirm the end.*all of the copy or none.*without --apply/),
+    );
+    expect(output.join('\n')).not.toContain('Copied');
+
+    // Both would be "not empty", so a dry run could not tell them apart.
+    await target`INSERT INTO public.phases (label, sort_order) VALUES ('Old', 1)`;
+    await withLostCommit(() =>
+      expectRefusal(/did not confirm the end.*before it, or the copy.*same command again/, {
+        replace: true,
+      }),
+    );
+    expect(output.at(-1)).not.toContain('without --apply');
+  });
+  const withLostCommit = (run: () => Promise<void>) =>
+    withTarget(
       `CREATE FUNCTION public.hang_up() RETURNS trigger LANGUAGE plpgsql
          AS $$ BEGIN PERFORM pg_terminate_backend(pg_backend_pid()); RETURN NULL; END $$;
        CREATE CONSTRAINT TRIGGER hang_up AFTER INSERT ON public.phases
          DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.hang_up()`,
       'DROP FUNCTION public.hang_up() CASCADE',
-      () => expectRefusal(/did not confirm the end.*all of the copy or none.*without --apply/),
+      run,
     );
-    expect(output.join('\n')).not.toContain('Copied');
+
+  it('says nothing was written if the source is lost at the end', async () => {
+    const send = vi.mocked(pg.Client.prototype.query).getMockImplementation() as (
+      ...args: unknown[]
+    ) => unknown;
+    vi.mocked(pg.Client.prototype.query).mockImplementation(function (
+      this: pg.Client,
+      ...args: unknown[]
+    ) {
+      if (args[0] !== 'COMMIT') return send.apply(this, args);
+      return Promise.reject(Object.assign(new Error('x'), { code: 'ECONNRESET' }));
+    } as never);
+    await expectRefusal(
+      /^The source did not confirm the end .*ECONNRESET.* Nothing was written\.$/,
+    );
   });
 
   // Each changes one value of one row, which only the comparison with the source can notice.
@@ -584,7 +614,7 @@ describe('db:copy', { timeout: 30_000 }, () => {
   });
 
   it('reads the source as it was at one moment', async () => {
-    // `profiles` is read after `interns`; what is added in between must not appear.
+    // Added once `interns` is about to be read, to two tables that are only read after it.
     const { query } = pg.Client.prototype;
     let added = false;
     vi.mocked(query).mockImplementation(
@@ -593,7 +623,8 @@ describe('db:copy', { timeout: 30_000 }, () => {
           const [{ text = '' }] = args as [{ text?: string }];
           if (!added && / FROM public\.interns$/.test(text)) {
             added = true;
-            await source`INSERT INTO public.phases VALUES (${id('0004', 9)}, 'Late', 1, now())`;
+            await source`INSERT INTO public.questions VALUES
+              ('late', 'core', 'textarea', 'Late', null, false, 9, '{}')`;
             await source`INSERT INTO public.assessment_submissions VALUES
               (${submission(9)}, 'competency', ${intern(1)}, null, 'Late', '{}', now(), null)`;
           }
@@ -604,7 +635,15 @@ describe('db:copy', { timeout: 30_000 }, () => {
     expect(added).toBe(true);
     const copied = await targetContents();
     for (const { name } of TABLES.copied) expect(copied[name], name).toEqual(before[name]);
-    before = await sourceContents();
+
+    // They really were there to be read, and really come after `interns`.
+    const now = await sourceContents();
+    const order = TABLES.copied.map(({ name }) => name);
+    for (const name of ['public.questions', 'public.assessment_submissions']) {
+      expect(now[name]).toHaveLength(before[name]!.length + 1);
+      expect(order.indexOf(name)).toBeGreaterThan(order.indexOf('public.interns'));
+    }
+    before = now;
   });
 
   it('closes its connections, whether it copied or failed', async () => {
