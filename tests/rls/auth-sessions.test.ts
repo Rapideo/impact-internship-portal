@@ -242,7 +242,7 @@ describe('login limiter', () => {
     });
   });
 
-  // For the two tests that fill the password queue with real work: 6 jobs, one at a time, at
+  // For the tests that fill the password queue with real work: 6 jobs, one at a time, at
   // 0.5 to 0.85 s each. That alone can pass the default 5 s.
   const SLOW = 20_000;
 
@@ -291,10 +291,18 @@ describe('login limiter', () => {
   );
 
   // Few enough left that the limiter, not the password queue, has to be what stops them.
-  it('a burst of 30 after seven failures gets no more than three password checks', async () => {
-    await recordFailures(`email:${ADMIN.email}`, 7);
-    expect(await burst()).toBeLessThanOrEqual(3);
-  });
+  it(
+    'a burst of 30 after seven failures gets one to three password checks',
+    async () => {
+      const failedOpen = watchLimiter();
+      await recordFailures(`email:${ADMIN.email}`, 7);
+      const checks = await burst();
+      expect(checks).toBeGreaterThan(0);
+      expect(checks).toBeLessThanOrEqual(3);
+      expect(failedOpen()).toEqual([]);
+    },
+    SLOW,
+  );
 
   it('a full password queue answers busy without counting a failure, then recovers', async () => {
     const failedOpen = watchLimiter();

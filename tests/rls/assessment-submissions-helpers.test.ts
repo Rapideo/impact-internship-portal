@@ -18,15 +18,12 @@ import {
   AssessmentAlreadySubmittedError,
 } from '~/lib/assessment-submissions.server';
 
-// Live-DB-gated: skip when DATABASE_POOL_URL is unset or a placeholder.
-const SKIP = !process.env.DATABASE_POOL_URL || process.env.DATABASE_POOL_URL.includes('fake');
-
 // Plan calls this "ESKENAZI_INTERN"; in the actual seed this UUID is A. Whitaker
 // in the Riverbend cohort — the test only cares about the intern_id, not the
 // person, so we keep the label for traceability with the plan.
 const ESKENAZI_INTERN = '44444444-4444-4444-4444-444444444401';
 
-describe.skipIf(SKIP)('assessment-submissions helpers', () => {
+describe('assessment-submissions helpers', () => {
   beforeEach(async () => {
     const sql = postgres(process.env.DATABASE_POOL_URL!, { max: 1, prepare: false });
     try {

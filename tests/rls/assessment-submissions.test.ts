@@ -1,61 +1,47 @@
+// Interns submit without signing in, and row-level security lets nobody anonymous write.
+// So the one way in is the app's service client, behind the identity check.
 import { describe, it, expect, beforeEach, afterAll } from 'vitest';
-import postgres from 'postgres';
-import { createClient } from '@supabase/supabase-js';
+import { eq } from 'drizzle-orm';
+import { assessmentSubmissions } from '../../db/schema';
+import { dbService } from '~/lib/db.service.server';
+import { asAnon } from './test-helpers';
 
-// Same seed UUID used by `tests/lib/assessment-submissions.server.test.ts`.
-// In the actual seed this is A. Whitaker in the Riverbend cohort; only the
-// intern_id matters for the RLS contract this test exercises.
-const TEST_INTERN = '44444444-4444-4444-4444-444444444401';
+const INTERN = '44444444-4444-4444-4444-444444444401'; // from db:seed
+const SUBMISSION = { internId: INTERN, type: 'personal-goals' as const, answers: { a: 'X' } };
 
-/**
- * This suite exercises RLS as enforced at the **PostgREST / Supabase JWT
- * layer** by issuing inserts through `@supabase/supabase-js` clients with
- * (a) the anon key and (b) the service-role key. That is the production
- * code path for anonymous intern submissions and admin reads — the very
- * surface that needs to be airtight.
- *
- * It deliberately does NOT use the SP1 convention of `sql.begin(...) + SET
- * LOCAL ROLE authenticated` from `tests/rls/test-helpers.ts:withClaims`.
- * That helper exercises Postgres-layer RLS via direct connections, which
- * is a different (and complementary) contract. Both are valid; this suite
- * picks the higher-fidelity production-path test.
- */
-async function cleanupTestRows(): Promise<void> {
-  const sql = postgres(process.env.DATABASE_URL!, { max: 1, prepare: false });
-  try {
-    await sql`DELETE FROM public.assessment_submissions WHERE intern_id = ${TEST_INTERN}`;
-  } finally {
-    await sql.end();
-  }
-}
+const removeSubmissions = () =>
+  dbService.delete(assessmentSubmissions).where(eq(assessmentSubmissions.internId, INTERN));
+const submissions = () =>
+  dbService
+    .select({ type: assessmentSubmissions.type, answers: assessmentSubmissions.answers })
+    .from(assessmentSubmissions)
+    .where(eq(assessmentSubmissions.internId, INTERN));
 
-describe('RLS: anonymous submission requires service-role bypass', () => {
-  beforeEach(cleanupTestRows);
-  // Belt-and-suspenders: also clean up after the suite so a mid-run crash
-  // (or a future test that exits early) doesn't leave dirty state for the
-  // next run. The service-role insert in the second test inserts a real
-  // row that beforeEach alone wouldn't catch if this is the last suite.
-  afterAll(cleanupTestRows);
+describe('RLS: anonymous submissions', () => {
+  beforeEach(removeSubmissions);
+  afterAll(removeSubmissions);
 
-  it('anon-key client (no JWT) cannot insert into assessment_submissions', async () => {
-    const anon = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!);
-    const { error } = await anon
-      .from('assessment_submissions')
-      .insert({ intern_id: TEST_INTERN, type: 'personal-goals', answers: {} });
-    // RLS denies; Supabase returns an error with code matching the PostgREST
-    // RLS denial. We assert truthiness rather than a specific code so the test
-    // tolerates minor PostgREST surface drift.
-    expect(error).toBeTruthy();
+  it('anon cannot insert into assessment_submissions', async () => {
+    // Refused by row-level security, not by a missing privilege or a broken statement.
+    await expect(
+      asAnon(
+        (sql) => sql`INSERT INTO public.assessment_submissions (intern_id, type, answers)
+                     VALUES (${INTERN}, 'personal-goals', '{}')`,
+      ),
+    ).rejects.toMatchObject({
+      code: '42501',
+      message: 'new row violates row-level security policy for table "assessment_submissions"',
+    });
+    expect(await submissions()).toEqual([]);
   });
 
-  it('service-role key bypasses RLS and inserts successfully', async () => {
-    const svc = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
-    const { data, error } = await svc
-      .from('assessment_submissions')
-      .insert({ intern_id: TEST_INTERN, type: 'personal-goals', answers: { 'pg-skills': 'X' } })
-      .select('id')
-      .single();
-    expect(error).toBeNull();
-    expect(data?.id).toBeTruthy();
+  it('anon sees no submissions', async () => {
+    await dbService.insert(assessmentSubmissions).values(SUBMISSION);
+    expect(await asAnon((sql) => sql`SELECT id FROM public.assessment_submissions`)).toEqual([]);
+  });
+
+  it('the service client inserts one', async () => {
+    await dbService.insert(assessmentSubmissions).values(SUBMISSION);
+    expect(await submissions()).toEqual([{ type: 'personal-goals', answers: { a: 'X' } }]);
   });
 });

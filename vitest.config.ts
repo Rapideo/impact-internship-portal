@@ -4,10 +4,6 @@ import tsconfigPaths from 'vite-tsconfig-paths';
 export default defineConfig({
   plugins: [tsconfigPaths()],
   test: {
-    // RLS tests hit a live DB; serialize all test files across projects so we
-    // don't have parallel transactions racing on the same fake test rows.
-    // (Unit tests are fast and unaffected.)
-    fileParallelism: false,
     projects: [
       {
         extends: true,
@@ -38,6 +34,12 @@ export default defineConfig({
           // Throws unless DATABASE_URL resolves to a local host. See
           // tests/rls/setup.rls.ts for why this exists.
           setupFiles: ['./tests/rls/setup.rls.ts'],
+          // These files share one database, so they run one at a time. Vitest ignores
+          // `fileParallelism` in a project; `singleFork` is what a project can set. Vitest
+          // also finishes every other project's files first.
+          pool: 'forks',
+          poolOptions: { forks: { singleFork: true } },
+          testTimeout: 15_000, // real password hashing, on a database that may be busy
         },
       },
     ],

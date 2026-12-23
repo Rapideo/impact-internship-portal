@@ -1,11 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { lookupInternByCode } from '~/lib/identity.server';
 
-const SKIP_DB_TESTS =
-  !process.env.DATABASE_POOL_URL || process.env.DATABASE_POOL_URL.includes('fake');
-
 // Fixtures from db/seed-data/interns.ts (PR A): Whitaker = IMP-26-1042 in Riverbend.
-describe.skipIf(SKIP_DB_TESTS)('lookupInternByCode', () => {
+describe('lookupInternByCode', () => {
   it('returns the intern when code + cohort match', async () => {
     const intern = await lookupInternByCode({
       internCode: 'IMP-26-1042',

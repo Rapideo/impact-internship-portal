@@ -7,9 +7,6 @@ import {
   stitchedCompetencyQuestions,
 } from '~/lib/question-engine.server';
 
-const SKIP_DB_TESTS =
-  !process.env.DATABASE_POOL_URL || process.env.DATABASE_POOL_URL.includes('fake');
-
 // Seed reference (from db/seed-data/question-sets.ts + interns.ts, post Phase G):
 //   - 4 standard sets: personal-goals, midpoint-reflection,
 //     participant-feedback, exit-employer-survey
@@ -25,7 +22,7 @@ const COHORT_NORTHSIDE = '33333333-3333-3333-3333-333333333302';
 const INTERN_WITH_OVERLAY = '44444444-4444-4444-4444-444444444402'; // in Northside cohort
 const INTERN_NO_OVERLAY = '44444444-4444-4444-4444-444444444401'; // in Riverbend cohort
 
-describe.skipIf(SKIP_DB_TESTS)('question-engine.server (live DB)', () => {
+describe('question-engine.server', () => {
   describe('loadQuestionSet', () => {
     it('returns null for an unknown id', async () => {
       const set = await loadQuestionSet('does-not-exist');

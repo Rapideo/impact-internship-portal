@@ -4,7 +4,7 @@
 // carry a destructive SQL literal. Until 2026-12-22 `tests/setup.ts` loaded
 // `.env.local` for this project, which on a developer machine is a shared cloud
 // database — so a unit test that wrote was writing there on every `npm test`.
-// It now loads only `.env.test.local`; this check stays as a second layer.
+// It now sets made-up database URLs; this check stays as a second layer.
 //
 // That is exactly what happened: tests/lib/assessment-submissions.server.test.ts
 // (SP4, 2026-05-13) ran `DELETE FROM assessment_submissions WHERE intern_id = …`

@@ -9,9 +9,6 @@ import {
 } from '~/lib/admin-queries.server';
 import { db } from '~/lib/db.server';
 
-const SKIP_DB_TESTS =
-  !process.env.DATABASE_POOL_URL || process.env.DATABASE_POOL_URL.includes('fake');
-
 // Use the dev-seeded data from sub-project 1. Run `npm run db:seed` first.
 // Seed reference (post Phase-E content drift; UUIDs preserved):
 //   - Employer 1101 = Riverbend Manufacturing
@@ -19,7 +16,7 @@ const SKIP_DB_TESTS =
 //   - Intern   4401 = A. Whitaker (cohort 3301)
 //   - 6 employers, 6 cohorts, 3 interns total (one per cohort 01-03)
 
-describe.skipIf(SKIP_DB_TESTS)('admin-queries (live DB)', () => {
+describe('admin-queries', () => {
   beforeAll(async () => {
     // Sanity: at least one employer exists.
     const employers = await listEmployersWithCohortCount(db);

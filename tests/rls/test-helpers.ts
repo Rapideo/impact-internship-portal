@@ -1,19 +1,20 @@
 import postgres from 'postgres';
 
 /**
- * Open a connection that simulates an authenticated user with the given role + claims.
+ * Run `fn` in a transaction as a Postgres role that row-level security applies to:
+ * `authenticated` with the given claims, or `anon`, who has none.
  *
- * We use Postgres's `request.jwt.claims` setting to inject claims that
- * `auth.jwt()` reads, and we switch to the `authenticated` role so RLS policies apply.
+ * `auth.jwt()` reads the claims from Postgres's `request.jwt.claims` setting.
  *
  * `SET LOCAL` only takes effect inside a transaction block, so we wrap all work in
  * `sql.begin(...)`. Without the transaction, `SET LOCAL ROLE` emits a WARNING and
- * the session stays on the service role (which has BYPASSRLS) — making every test
+ * the session stays on the app's own login (which has BYPASSRLS) — making every test
  * silently pass regardless of policy correctness.
  */
 export async function withClaims<T>(
   claims: Record<string, unknown>,
   fn: (sql: postgres.Sql) => Promise<T>,
+  role: 'authenticated' | 'anon' = 'authenticated',
 ): Promise<T> {
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) throw new Error('DATABASE_URL required');
@@ -25,13 +26,16 @@ export async function withClaims<T>(
     return (await sql.begin(async (tx) => {
       // `set_config(..., true)` = transaction-local, matching SET LOCAL semantics.
       await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify(claims)}, true)`;
-      await tx`SET LOCAL ROLE authenticated`;
+      await tx.unsafe(`SET LOCAL ROLE ${role}`);
       return await fn(tx as unknown as postgres.Sql);
     })) as T;
   } finally {
     await sql.end();
   }
 }
+
+/** A visitor who is not signed in. */
+export const asAnon = <T>(fn: (sql: postgres.Sql) => Promise<T>) => withClaims({}, fn, 'anon');
 
 /** Adds a login row for tests that need a `profiles` row to point at. Safe to repeat. */
 export async function insertAuthUser(
