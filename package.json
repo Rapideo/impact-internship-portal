@@ -26,6 +26,7 @@
     "db:seed:demo": "tsx db/seed-demo.ts",
     "db:seed-prod": "tsx db/seed-prod.ts",
     "db:apply-policies": "tsx db/apply-policies.ts",
+    "db:copy": "tsx scripts/copy-from-supabase.ts",
     "db:local:start": "tsx scripts/local-db.ts start",
     "db:local:stop": "tsx scripts/local-db.ts stop",
     "admin:create": "tsx scripts/create-admin.ts",
