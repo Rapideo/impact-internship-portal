@@ -68,122 +68,97 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - run: npm test
-        env:
-          SUPABASE_URL: 'https://example.supabase.co'
-          SUPABASE_ANON_KEY: 'fake'
-          SUPABASE_SERVICE_ROLE_KEY: 'fake'
-          DATABASE_URL: 'postgresql://fake'
-          DATABASE_POOL_URL: 'postgresql://fake'
-          RESEND_API_KEY: 'fake'
-          RESEND_FROM: 'fake@example.com'
-          APP_URL: 'http://localhost:5173'
 
+  # The name is from when this ran on Supabase. Kept: branch protection may match on it.
   test-integration:
     name: Vitest (integration + RLS) on supabase start
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The major version Neon runs. CI-only passwords: this database lives as long as the job.
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: ci-only
+          # Neon's encoding and collation.
+          POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=C --locale-provider=builtin --builtin-locale=C.UTF-8
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h localhost -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://impact_ci:ci-only@localhost:5432/impact_ci
+      DATABASE_POOL_URL: postgresql://impact_ci:ci-only@localhost:5432/impact_ci
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'npm'
-      - name: Install Supabase CLI
-        uses: supabase/setup-cli@v3
-        with:
-          # Pinned (was `latest`): the local Postgres stack in supabase CLI
-          # v2.106/v2.107 stopped auto-granting table privileges to anon/
-          # authenticated/service_role on freshly-migrated tables, which broke
-          # the RLS suite. db/policies/0000_grants.sql is the durable fix; this
-          # pin keeps the toolchain deterministic too. Bump deliberately.
-          version: 2.107.0
       - run: npm ci
-      - name: Start local Supabase stack
-        run: supabase start
-      - name: Export local Supabase credentials to env
-        # `supabase status -o env` emits shell-style `KEY="value"` lines. $GITHUB_ENV
-        # treats the surrounding quotes as part of the value, so we strip them. We
-        # also alias supabase's names (DB_URL, API_URL, ANON_KEY, SERVICE_ROLE_KEY)
-        # to the names env.server.ts expects (DATABASE_URL, DATABASE_POOL_URL,
-        # SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY).
+      - name: Create the database and its login
+        # Not a superuser, like Neon's owner role and the login in scripts/local-db.ts.
+        # CREATEDB is for tests/rls/seed.test.ts, which makes a database of its own.
         run: |
-          supabase status -o env | sed 's/="\(.*\)"$/=\1/' >> "$GITHUB_ENV"
-          eval "$(supabase status -o env)"
-          {
-            echo "DATABASE_URL=${DB_URL}"
-            echo "DATABASE_POOL_URL=${DB_URL}"
-            echo "SUPABASE_URL=${API_URL}"
-            echo "SUPABASE_ANON_KEY=${ANON_KEY}"
-            echo "SUPABASE_SERVICE_ROLE_KEY=${SERVICE_ROLE_KEY}"
-            echo "RESEND_API_KEY=fake"
-            echo "RESEND_FROM=fake@example.com"
-            echo "APP_URL=http://localhost:5173"
-          } >> "$GITHUB_ENV"
+          psql postgresql://postgres:ci-only@localhost:5432/postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE impact_ci LOGIN CREATEDB CREATEROLE BYPASSRLS PASSWORD 'ci-only'" \
+            -c "CREATE DATABASE impact_ci OWNER impact_ci"
       - name: Apply migrations + policies + seed
         run: |
           npm run db:migrate
           npm run db:apply-policies
           npm run db:seed
-      - name: Run unit tests against live local stack
-        run: npm test
       - name: Run RLS tests
         run: npm run test:rls
-      - name: Stop local Supabase stack
-        if: always()
-        run: supabase stop --no-backup
 
   e2e:
     name: Playwright
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # The major version Neon runs. CI-only passwords: this database lives as long as the job.
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: ci-only
+          # Neon's encoding and collation.
+          POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=C --locale-provider=builtin --builtin-locale=C.UTF-8
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h localhost -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://impact_ci:ci-only@localhost:5432/impact_ci
+      DATABASE_POOL_URL: postgresql://impact_ci:ci-only@localhost:5432/impact_ci
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'npm'
-      - name: Install Supabase CLI
-        uses: supabase/setup-cli@v3
-        with:
-          # Pinned (was `latest`): the local Postgres stack in supabase CLI
-          # v2.106/v2.107 stopped auto-granting table privileges to anon/
-          # authenticated/service_role on freshly-migrated tables, which broke
-          # the RLS suite. db/policies/0000_grants.sql is the durable fix; this
-          # pin keeps the toolchain deterministic too. Bump deliberately.
-          version: 2.107.0
       - run: npm ci
       - name: Generate React Router route types
         run: npx react-router typegen
-      - name: Start local Supabase stack
-        run: supabase start
-      - name: Export local Supabase credentials to env
-        # Mirrors test-integration's env-var bridge; aliases supabase status names
-        # (DB_URL, API_URL, ANON_KEY, SERVICE_ROLE_KEY) to what env.server.ts
-        # expects.
+      - name: Create the database and its login
+        # Not a superuser, like Neon's owner role and the login in scripts/local-db.ts.
+        # CREATEDB is for tests/rls/seed.test.ts, which makes a database of its own.
         run: |
-          eval "$(supabase status -o env)"
-          {
-            echo "DATABASE_URL=${DB_URL}"
-            echo "DATABASE_POOL_URL=${DB_URL}"
-            echo "SUPABASE_URL=${API_URL}"
-            echo "SUPABASE_ANON_KEY=${ANON_KEY}"
-            echo "SUPABASE_SERVICE_ROLE_KEY=${SERVICE_ROLE_KEY}"
-            echo "SESSION_SECRET=ci-only-not-secret-fffb413e27d12b2f96b2dd9d9cdf0f2888aacce86af2867eb55a0c0873d6803a"
-            echo "RESEND_API_KEY=fake"
-            echo "RESEND_FROM=fake@example.com"
-            echo "APP_URL=http://localhost:5173"
-          } >> "$GITHUB_ENV"
+          psql postgresql://postgres:ci-only@localhost:5432/postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE impact_ci LOGIN CREATEDB CREATEROLE BYPASSRLS PASSWORD 'ci-only'" \
+            -c "CREATE DATABASE impact_ci OWNER impact_ci"
       - name: Apply migrations + policies
         run: |
           npm run db:migrate
           npm run db:apply-policies
-      - name: Create test auth users (admin + employer1)
-        # admin:create writes the auth.users entry (both accounts as role='admin');
-        # db:seed below unconditionally overrides these two emails to their
-        # mandated role+employer_id via planProfileRestore()'s devAccountOverrides,
-        # regardless of what admin:create or any snapshot recorded for them.
-        # Without these two calls, Playwright sign-in fails because the
-        # admin@example.com / employer1@example.com accounts don't exist in
-        # the local Supabase stack.
+      - name: Create test accounts (admin + employer1)
+        # Before the seed, which gives these two emails their roles: admin:create makes
+        # every account an admin, and employer1's employer does not exist until then.
         run: |
           npm run admin:create -- --email=admin@example.com --password=DevPassword123!
           npm run admin:create -- --email=employer1@example.com --password=DevPassword123!
@@ -192,18 +167,12 @@ jobs:
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium
       - name: Run Playwright suite
+        # playwright.config.ts gives the app everything else it needs, with email off.
         run: npm run test:e2e
-        env:
-          CI: 'true'
-      - name: Upload Playwright report on failure
+      - name: Upload traces on failure
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report
-          path: |
-            playwright-report/
-            test-results/
+          path: test-results/
           retention-days: 14
-      - name: Stop local Supabase stack
-        if: always()
-        run: supabase stop --no-backup

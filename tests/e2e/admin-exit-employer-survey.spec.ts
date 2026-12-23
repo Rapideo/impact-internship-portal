@@ -18,29 +18,18 @@
 // suspenders pattern (beforeEach + afterAll) per the SP1 RLS test convention.
 
 import { test, expect } from '@playwright/test';
-import postgres from 'postgres';
-import { config } from 'dotenv';
+import { signInAsAdmin, withDatabase, open } from './support';
 
-config({ path: '.env.local' });
-config();
-
-const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? 'admin@example.com';
-const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? 'DevPassword123!';
 const TEST_INTERN_CODE = 'IMP-26-4001'; // T. Test1 — db/seed-data/interns.ts
 const TEST_INTERN_ID = '44444444-4444-4444-4444-444444444404';
 const SURVEY_URL = `/admin/assessments/exit-employer-survey?internId=${TEST_INTERN_ID}`;
 
-async function cleanupSubmissions(): Promise<void> {
-  const sql = postgres(process.env.DATABASE_URL!, { max: 1, prepare: false });
-  try {
-    await sql`
+const cleanupSubmissions = () =>
+  withDatabase(
+    (sql) => sql`
       DELETE FROM public.assessment_submissions
-      WHERE intern_id = ${TEST_INTERN_ID} AND type = 'exit-employer-survey'
-    `;
-  } finally {
-    await sql.end();
-  }
-}
+      WHERE intern_id = ${TEST_INTERN_ID} AND type = 'exit-employer-survey'`,
+  );
 
 // Single admin test in this file but mark serial so the cleanup-then-insert
 // pattern doesn't race with admin-competency.spec.ts on the same Test1 row.
@@ -81,19 +70,11 @@ test.describe.configure({ mode: 'serial' });
 test.beforeEach(cleanupSubmissions);
 test.afterAll(cleanupSubmissions);
 
-async function signInAsAdmin(page: import('@playwright/test').Page) {
-  await page.goto('/login');
-  await page.getByLabel(/email/i).fill(ADMIN_EMAIL);
-  await page.getByLabel(/password/i).fill(ADMIN_PASSWORD);
-  await page.getByRole('button', { name: /sign in/i }).click();
-  await expect(page).toHaveURL(/\/admin$/);
-}
-
 test('admin can submit and re-edit an exit employer survey', async ({ page }) => {
   await signInAsAdmin(page);
 
   // --- Pick via the assessments hub ---------------------------------------
-  await page.goto('/admin/assessments');
+  await open(page, '/admin/assessments');
   // SP7 Phase F — button label is now "Begin Exit Survey" (prototype copy);
   // it dropped the redundant "Employer" qualifier from the AssessmentCard CTA.
   await page.getByRole('button', { name: /Begin Exit Survey/i }).click();
@@ -167,7 +148,7 @@ test('admin can submit and re-edit an exit employer survey', async ({ page }) =>
   });
 
   // --- Reload the survey URL — answers should restore from the upsert ----
-  await page.goto(SURVEY_URL);
+  await open(page, SURVEY_URL);
   await expect(
     page.locator('[data-qid="ees-outcome"]').getByRole('radio', { name: 'Hired by this employer' }),
   ).toBeChecked();
@@ -202,7 +183,7 @@ test('admin can submit and re-edit an exit employer survey', async ({ page }) =>
     timeout: 15_000,
   });
 
-  await page.goto(SURVEY_URL);
+  await open(page, SURVEY_URL);
   await expect(
     page.locator('[data-qid="ees-outcome"]').getByRole('radio', { name: 'Completed — not hired' }),
   ).toBeChecked();

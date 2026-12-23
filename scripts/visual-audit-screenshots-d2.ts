@@ -6,9 +6,7 @@
 // derived). After the redirect we have a signed cookie in the BrowserContext
 // and can capture each form + the confirmation page.
 
-import { config } from 'dotenv';
-config({ path: '.env.local' });
-config({ path: '.env.test', override: false });
+import '../tests/e2e/env';
 
 import { chromium, type Browser, type BrowserContext } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';

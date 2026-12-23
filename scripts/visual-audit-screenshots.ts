@@ -1,6 +1,4 @@
-import { config } from 'dotenv';
-config({ path: '.env.local' });
-config({ path: '.env.test', override: false });
+import '../tests/e2e/env';
 
 import { chromium, type Browser, type BrowserContext } from '@playwright/test';
 import { mkdir, readdir } from 'node:fs/promises';

@@ -10,9 +10,7 @@
 // Detail / edit pages get hydrated against the first seeded intern / cohort
 // / role row so the production screenshots have concrete data to render.
 
-import { config } from 'dotenv';
-config({ path: '.env.local' });
-config({ path: '.env.test', override: false });
+import '../tests/e2e/env';
 
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';

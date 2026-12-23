@@ -6,7 +6,7 @@
 // refusal, and misses ≤ 10); in production the same invariant holds under real
 // concurrency because the count includes each request's own reserved row.
 import { test, expect } from '@playwright/test';
-import postgres from 'postgres';
+import { clearFailedInternIds } from './support';
 
 const IP = '203.0.113.8';
 const EMPLOYER_ID = '11111111-1111-1111-1111-111111111102'; // Northside Hospital Network
@@ -15,16 +15,8 @@ const N = 20;
 
 test.use({ extraHTTPHeaders: { 'x-forwarded-for': IP } });
 
-async function clearAttempts() {
-  const sql = postgres(process.env.DATABASE_URL!, { max: 1, prepare: false });
-  try {
-    await sql`DELETE FROM public.identity_attempts WHERE ip = ${IP}`;
-  } finally {
-    await sql.end();
-  }
-}
-test.beforeAll(clearAttempts);
-test.afterAll(clearAttempts);
+test.beforeAll(() => clearFailedInternIds(IP));
+test.afterAll(() => clearFailedInternIds(IP));
 
 test('a parallel burst cannot exceed the failure threshold', async ({ request }) => {
   const responses = await Promise.all(

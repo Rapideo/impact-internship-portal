@@ -4,9 +4,7 @@
 // two routes rebuilt in Phase E1: /admin and /admin/settings/employers.
 // Mirrors the structure of visual-audit-screenshots.ts but scoped down.
 
-import { config } from 'dotenv';
-config({ path: '.env.local' });
-config({ path: '.env.test', override: false });
+import '../tests/e2e/env';
 
 import { chromium, type Browser, type BrowserContext } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';

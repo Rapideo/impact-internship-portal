@@ -4,7 +4,7 @@
 // dev server's real client IP. In production Vercel's
 // x-vercel-forwarded-for wins, so this header cannot dodge the throttle.
 import { test, expect, type Page } from '@playwright/test';
-import postgres from 'postgres';
+import { clearFailedInternIds, open } from './support';
 
 const EMPLOYER = 'Northside Hospital Network'; // matches intern-self-submit.spec.ts
 const COHORT = 'Northside — Winter 2026 CNA Track';
@@ -12,16 +12,8 @@ const IP = '203.0.113.7';
 
 test.use({ extraHTTPHeaders: { 'x-forwarded-for': IP } });
 
-async function clearAttempts() {
-  const sql = postgres(process.env.DATABASE_URL!, { max: 1, prepare: false });
-  try {
-    await sql`DELETE FROM public.identity_attempts WHERE ip = ${IP}`;
-  } finally {
-    await sql.end();
-  }
-}
-test.beforeAll(clearAttempts);
-test.afterAll(clearAttempts);
+test.beforeAll(() => clearFailedInternIds(IP));
+test.afterAll(() => clearFailedInternIds(IP));
 
 // The identity gate's <Form method="post"> submits to itself via React
 // Router's client-side fetch — there's no full-page navigation for
@@ -48,7 +40,7 @@ async function confirmAttempt(page: Page, internCode: string): Promise<void> {
 }
 
 test('eleventh failed confirmation is refused', async ({ page }) => {
-  await page.goto('/intern/assessments');
+  await open(page, '/intern/assessments');
   for (let i = 1; i <= 10; i++) {
     await confirmAttempt(page, `IMP-26-${String(i).padStart(4, '0')}`);
     await expect(page.getByRole('alert')).toContainText(/couldn't find that Intern ID/i);

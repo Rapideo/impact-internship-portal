@@ -19,36 +19,19 @@
 //      which the shared <QuestionShell> stamps onto every rendered row).
 //   6. Stop. No submit, no DB cleanup needed.
 //
-// Seed assumption: same as employer-login.spec.ts — run
-// `scripts/restore-dev-profiles.ts` after `npm run db:seed`.
-//
 // TODO (SP6 polish): expand to full submit-and-assert-saved once a stable
 // seed-id strategy for phases is in place (or once the form supports
 // "select first phase by label" without UUIDs).
 
 import { test, expect } from '@playwright/test';
-import { config } from 'dotenv';
-
-config({ path: '.env.local' });
-config();
-
-const EMPLOYER_EMAIL = process.env.E2E_EMPLOYER_EMAIL ?? 'employer1@example.com';
-const EMPLOYER_PASSWORD = process.env.E2E_EMPLOYER_PASSWORD ?? 'DevPassword123!';
-
-async function signInAsEmployer(page: import('@playwright/test').Page) {
-  await page.goto('/login');
-  await page.getByLabel(/email/i).fill(EMPLOYER_EMAIL);
-  await page.getByLabel(/password/i).fill(EMPLOYER_PASSWORD);
-  await page.getByRole('button', { name: /sign in/i }).click();
-  await expect(page).toHaveURL(/\/employer$/);
-}
+import { signInAsEmployer, open } from './support';
 
 test.describe('Employer competency form mount', () => {
   test('employer can open their intern record and reach the competency form', async ({ page }) => {
     await signInAsEmployer(page);
 
     // Open the (single) seeded intern from the list.
-    await page.goto('/employer/interns');
+    await open(page, '/employer/interns');
     await page
       .locator('table.assessments tbody tr')
       .first()

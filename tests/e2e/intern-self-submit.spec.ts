@@ -6,35 +6,22 @@
 // `T. Test1/Test2/Test3` whose UUIDs end in 4404/4405/4406. Phase A added
 // these specifically so end-to-end tests can submit + tear down without
 // polluting the prose-rich seed data the demo deck uses.
-//
-// Env loading: matches the pattern in `tests/rls/assessment-submissions.test.ts`
-// — `.env.local` first, then plain `.env` as a fallback. `dotenv/config` is
-// intentionally avoided so loading order is explicit.
 
 import { test, expect } from '@playwright/test';
-import postgres from 'postgres';
-import { config } from 'dotenv';
-
-config({ path: '.env.local' });
-config();
+import { clearFailedInternIds, withDatabase, open } from './support';
 
 const TEST_INTERN_CODE = 'IMP-26-4001'; // T. Test1 — db/seed-data/interns.ts
 const TEST_COHORT_NAME = 'Northside — Winter 2026 CNA Track';
 const TEST_EMPLOYER_NAME = 'Northside Hospital Network';
 const TEST_INTERN_ID = '44444444-4444-4444-4444-444444444404';
 
-async function cleanupSubmissions(): Promise<void> {
-  // `prepare: false` is required when running against the Supavisor
-  // transaction-mode pooler in CI (port 6543). Local dev DATABASE_URL is
-  // session-mode (5432) and tolerates either — we keep the option set so
-  // the same spec runs without modification against either target.
-  const sql = postgres(process.env.DATABASE_URL!, { max: 1, prepare: false });
-  try {
-    await sql`DELETE FROM public.assessment_submissions WHERE intern_id = ${TEST_INTERN_ID}`;
-  } finally {
-    await sql.end();
-  }
-}
+// Only this type: the admin specs use the same intern at the same time.
+const cleanupSubmissions = () =>
+  withDatabase(
+    (sql) => sql`
+      DELETE FROM public.assessment_submissions
+      WHERE intern_id = ${TEST_INTERN_ID} AND type = 'personal-goals'`,
+  );
 
 // Run these tests serially — every test in this file mutates the same
 // (TEST_INTERN_ID, 'personal-goals') row via `cleanupSubmissions` +
@@ -43,11 +30,16 @@ async function cleanupSubmissions(): Promise<void> {
 // because the one-shot guard's row got cleaned mid-flight.
 test.describe.configure({ mode: 'serial' });
 
-test.beforeEach(cleanupSubmissions);
-test.afterAll(cleanupSubmissions);
+// One test gives a wrong ID on purpose, which counts against its address.
+const IP = '203.0.113.9';
+test.use({ extraHTTPHeaders: { 'x-forwarded-for': IP } });
+
+const cleanup = () => Promise.all([cleanupSubmissions(), clearFailedInternIds(IP)]);
+test.beforeEach(cleanup);
+test.afterAll(cleanup);
 
 async function confirmIdentity(page: import('@playwright/test').Page) {
-  await page.goto('/intern/assessments');
+  await open(page, '/intern/assessments');
   // The identity gate's IdentityCard title is "Confirm Your Identity"
   // (rebuilt in SP7 Phase D2). The PageHead sub paragraph also contains
   // "Confirm your identity to see…" — a bare text match collides with
@@ -113,7 +105,7 @@ test('intern confirms identity → submits Personal Goals → confirmation', asy
 });
 
 test('rejects unknown identity with friendly error', async ({ page }) => {
-  await page.goto('/intern/assessments');
+  await open(page, '/intern/assessments');
   // Same hydration wait as confirmIdentity: the Cohort <select> is disabled
   // until the employer-onChange handler runs client-side.
   await expect(page.getByRole('heading', { name: /Confirm Your Identity/i })).toBeVisible();
@@ -136,15 +128,11 @@ test('rejects unknown identity with friendly error', async ({ page }) => {
 test('one-shot resubmit redirects to "already submitted" page', async ({ page }) => {
   // Seed an existing personal-goals submission for the test intern so the
   // loader-side guard in `_public.intern.personal-goals.tsx` kicks in.
-  const sql = postgres(process.env.DATABASE_URL!, { max: 1, prepare: false });
-  try {
-    await sql`
+  await withDatabase(
+    (sql) => sql`
       INSERT INTO public.assessment_submissions (intern_id, type, answers)
-      VALUES (${TEST_INTERN_ID}, 'personal-goals', ${sql.json({ 'pg-skills': 'pre-seeded' })})
-    `;
-  } finally {
-    await sql.end();
-  }
+      VALUES (${TEST_INTERN_ID}, 'personal-goals', ${sql.json({ 'pg-skills': 'pre-seeded' })})`,
+  );
 
   await confirmIdentity(page);
 
@@ -153,7 +141,7 @@ test('one-shot resubmit redirects to "already submitted" page', async ({ page })
   // The current loader does NOT pass `?already=1`, but it does redirect to
   // `/intern/confirmation?type=personal-goals` and the receipt shows the
   // standard "locked in" copy — that proves the one-shot guard.
-  await page.goto('/intern/personal-goals');
+  await open(page, '/intern/personal-goals');
   // Loader-side redirect — the loader runs `getCurrentInternIdentity`
   // (which re-resolves the identity cookie against the live `interns`
   // table) AND `getOneShotSubmission` before returning. On a cold dev

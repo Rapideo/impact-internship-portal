@@ -6,9 +6,7 @@
 // first seeded employer / cohort / role / intern row so the prototype's
 // detail-page screenshots have something concrete to compare against.
 
-import { config } from 'dotenv';
-config({ path: '.env.local' });
-config({ path: '.env.test', override: false });
+import '../tests/e2e/env';
 
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';

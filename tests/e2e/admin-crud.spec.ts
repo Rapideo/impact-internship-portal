@@ -1,19 +1,24 @@
 import { test, expect } from '@playwright/test';
+import { signInAsAdmin, withDatabase } from './support';
 
-// Match the env-var names already used by tests/e2e/auth.spec.ts and the
-// .env.test file that playwright.config.ts loads (E2E_ADMIN_EMAIL /
-// E2E_ADMIN_PASSWORD). Defaults point at the impact-dev admin seed user from
-// sub-project 1 Phase H so the smoke runs locally without extra setup.
-const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? 'admin@example.com';
-const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? 'DevPassword123!';
+const EMPLOYER_PREFIX = 'E2E Employer ';
+
+/** Every employer this spec made, in any run, with its cohort and intern. */
+test.afterAll(() =>
+  withDatabase((sql) =>
+    sql.begin(async (tx) => {
+      const made = tx`SELECT id FROM public.employers WHERE name LIKE ${`${EMPLOYER_PREFIX}%`}`;
+      const cohorts = tx`SELECT id FROM public.cohorts WHERE employer_id IN (${made})`;
+      await tx`DELETE FROM public.interns WHERE cohort_id IN (${cohorts})`;
+      await tx`DELETE FROM public.cohorts WHERE employer_id IN (${made})`;
+      await tx`DELETE FROM public.employers WHERE id IN (${made})`;
+    }),
+  ),
+);
 
 test('admin can create employer -> cohort -> intern, then edit the intern', async ({ page }) => {
   // --- Sign in -------------------------------------------------------------
-  await page.goto('/login');
-  await page.getByLabel(/email/i).fill(ADMIN_EMAIL);
-  await page.getByLabel(/password/i).fill(ADMIN_PASSWORD);
-  await page.getByRole('button', { name: /sign in/i }).click();
-  await expect(page).toHaveURL(/\/admin$/);
+  await signInAsAdmin(page);
 
   // Home renders. PageHead uses an <h1> with the title prop, which is
   // "GOOD MORNING/AFTERNOON/EVENING, <name>." on /admin — time-of-day
@@ -36,7 +41,7 @@ test('admin can create employer -> cohort -> intern, then edit the intern', asyn
   await page.getByRole('link', { name: /new employer/i }).click();
 
   const stamp = Date.now();
-  const employerName = `E2E Employer ${stamp}`;
+  const employerName = `${EMPLOYER_PREFIX}${stamp}`;
   await page.getByLabel(/^Name$/).fill(employerName);
   await page.getByLabel(/Contact Email/i).fill(`e2e-${stamp}@example.com`);
   await page.getByRole('button', { name: /save employer/i }).click();
