@@ -89,20 +89,21 @@ test("cancelling an invite removes only that login, not a colleague's added sinc
     `The invitation link for ${UNWANTED} will stop working. You can re-invite later from this page.`,
   );
   await cancelling.getByRole('button', { name: 'Cancel Invite' }).click();
-  await expect(page.getByText('Access revoked.')).toBeVisible();
+  await expect(page.getByText('Invite cancelled.')).toBeVisible();
   await expect(page.getByText(`Signed in as ${COLLEAGUE.email}.`)).toBeVisible();
   await expectLinkInvalid(browser, link);
   await open(colleague, '/employer/interns');
   await expect(colleague).toHaveURL(/\/employer\/interns$/);
 
   // Now the colleague's own login, which the dialog names.
-  await expect(page).toHaveURL(/\?account=revoked$/);
+  await expect(page).toHaveURL(/\?account=cancelled$/);
   await page.getByRole('button', { name: 'Revoke access' }).click();
   const revoking = page.getByRole('dialog', { name: 'Revoke this account?' });
   await expect(revoking).toContainText(
     `${COLLEAGUE.email} will lose access immediately. You can re-invite later from this page.`,
   );
   await revoking.getByRole('button', { name: 'Revoke Access' }).click();
+  await expect(page.getByText('Access revoked.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Send invite' })).toBeVisible();
   await colleague.goto('/employer/interns');
   await expect(colleague).toHaveURL(/\/login$/);

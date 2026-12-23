@@ -99,6 +99,6 @@ export async function expectLinkInvalid(browser: Browser, link: string) {
   const page = await context.newPage();
   await open(page, link);
   await expect(page).toHaveURL(/\/login\?error=link-invalid$/);
-  await expect(page.getByRole('alert')).toHaveText(/expired or has already been used/);
+  await expect(page.getByRole('alert')).toHaveText(/no longer valid\. Ask your administrator/);
   await context.close();
 }
