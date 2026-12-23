@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { desc, eq, inArray, isNull } from 'drizzle-orm';
 import { authUsers, profiles } from '../../db/schema';
 import { cancelLinks, type Delivery } from './account-links.server';
 import { AccountError, hideDetails } from './auth.server';
@@ -16,25 +16,49 @@ export async function inviteEmployerUser(args: {
   return inviteAccount({ ...args, role: 'employer' });
 }
 
-/** Replace the link of this employer's most recent pending invite. */
-export async function resendEmployerInvite(args: { employerId: string }): Promise<Delivery> {
-  const [pending] = await hideDetails('finding the invite', async () =>
+/**
+ * The one account an employer's page is about: an account in use if there is one, else the
+ * latest pending invite. Deactivated accounts come last, and are shown only if there is no
+ * other. Resending goes through this too, so a link is always for the person on the page.
+ */
+async function chooseAccount(employerId: string) {
+  const [account] = await hideDetails('reading the employer account', async () =>
     db
-      .select({ userId: authUsers.id })
+      .select({
+        userId: authUsers.id,
+        email: authUsers.email,
+        emailVerified: authUsers.emailVerified,
+        deactivatedAt: authUsers.deactivatedAt,
+      })
       .from(profiles)
       .innerJoin(authUsers, eq(authUsers.id, profiles.userId))
-      .where(
-        and(
-          eq(profiles.employerId, args.employerId),
-          eq(authUsers.emailVerified, false),
-          isNull(authUsers.deactivatedAt),
-        ),
+      .where(eq(profiles.employerId, employerId))
+      .orderBy(
+        desc(isNull(authUsers.deactivatedAt)),
+        desc(authUsers.emailVerified),
+        desc(authUsers.createdAt),
       )
-      .orderBy(desc(authUsers.createdAt))
       .limit(1),
   );
-  if (!pending) throw new AccountError('No pending invite to resend for this employer.');
-  return resendInvite(pending);
+  return account ?? null;
+}
+
+/** What an employer's page shows. The status and the address are the same account's. */
+export async function employerAccount(
+  employerId: string,
+): Promise<{ status: EmployerAccountStatus; email: string | null }> {
+  const account = await chooseAccount(employerId);
+  if (!account) return { status: 'none', email: null };
+  return { status: account.emailVerified ? 'active' : 'pending', email: account.email };
+}
+
+/** Replace the link of the pending invite that this employer's page shows. */
+export async function resendEmployerInvite(args: { employerId: string }): Promise<Delivery> {
+  const account = await chooseAccount(args.employerId);
+  if (!account || account.emailVerified || account.deactivatedAt) {
+    throw new AccountError('No pending invite to resend for this employer.');
+  }
+  return resendInvite({ userId: account.userId });
 }
 
 /** Delete every login tied to this employer, active or not. */
@@ -52,26 +76,4 @@ export async function revokeEmployerAccess(args: { employerId: string }): Promis
       for (const { id } of deleted) await cancelLinks(tx, id);
     }),
   );
-}
-
-export async function employerAccountStatus(employerId: string): Promise<EmployerAccountStatus> {
-  const accounts = await db
-    .select({ emailVerified: authUsers.emailVerified })
-    .from(profiles)
-    .innerJoin(authUsers, eq(authUsers.id, profiles.userId))
-    .where(eq(profiles.employerId, employerId));
-  if (accounts.length === 0) return 'none';
-  return accounts.some((a) => a.emailVerified) ? 'active' : 'pending';
-}
-
-/** The account to show for an employer: one in use if there is one, else the latest invite. */
-export async function employerAccountEmail(employerId: string): Promise<string | null> {
-  const [account] = await db
-    .select({ email: authUsers.email })
-    .from(profiles)
-    .innerJoin(authUsers, eq(authUsers.id, profiles.userId))
-    .where(eq(profiles.employerId, employerId))
-    .orderBy(desc(authUsers.emailVerified), desc(authUsers.createdAt))
-    .limit(1);
-  return account?.email ?? null;
 }

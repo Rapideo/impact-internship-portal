@@ -20,8 +20,7 @@ import {
 } from '~/lib/admin-queries.server';
 import type { OneTimeLink } from '~/lib/account-links.server';
 import {
-  employerAccountEmail,
-  employerAccountStatus,
+  employerAccount,
   inviteEmployerUser,
   resendEmployerInvite,
   revokeEmployerAccess,
@@ -46,14 +45,13 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const { headers } = await requireAdmin(request);
   const employer = await getEmployerOrNull(db, params.employerId);
   if (!employer) throw new Response('Not Found', { status: 404, headers });
-  const [cohorts, roles, accountStatus, accountEmail] = await Promise.all([
+  const [cohorts, roles, account] = await Promise.all([
     listCohortsForEmployer(db, employer.id),
     listRolesForEmployerWithCohortCount(db, employer.id),
-    employerAccountStatus(employer.id),
-    employerAccountEmail(employer.id),
+    employerAccount(employer.id),
   ]);
 
-  return data({ employer, cohorts, roles, accountStatus, accountEmail }, { headers });
+  return data({ employer, cohorts, roles, account }, { headers });
 }
 
 export async function action({ request, params }: Route.ActionArgs) {
@@ -91,7 +89,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function EmployerDetail() {
-  const { employer, cohorts, roles, accountStatus, accountEmail } = useLoaderData<typeof loader>();
+  const { employer, cohorts, roles, account } = useLoaderData<typeof loader>();
   const actionData = useActionData<{ error?: string; link?: OneTimeLink }>();
   const navigate = useNavigate();
   const toast = useToast();
@@ -264,8 +262,8 @@ export default function EmployerDetail() {
         <EmployerAccountCard
           employerId={employer.id}
           contactEmail={employer.contactEmail}
-          status={accountStatus}
-          accountEmail={accountEmail}
+          status={account.status}
+          accountEmail={account.email}
           error={actionData?.error ?? null}
           success={accountSuccess}
           link={actionData?.link}

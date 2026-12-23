@@ -101,8 +101,7 @@ export async function action({ request, params }: Route.ActionArgs) {
       // Refuses an account that is not active.
       const reset = await createResetLink({ userId });
       if (reset.delivered === 'link') return data({ link: reset }, { headers });
-      const target = await getAccount(userId);
-      return data({ notice: `Reset link emailed to ${target?.email}.` }, { headers });
+      return data({ notice: `Reset link emailed to ${reset.email}.` }, { headers });
     }
     if (intent === 'cancel') {
       if (userId === actingUserId)

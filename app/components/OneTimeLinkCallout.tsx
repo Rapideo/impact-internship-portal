@@ -7,11 +7,12 @@ import { formatActivityTime } from '~/lib/format';
  * give this only what an action returned: never put a link in loader data or an address.
  */
 export function OneTimeLinkCallout({
+  email,
   url,
   expiresAt,
   kind,
   emailFailed,
-}: Pick<OneTimeLink, 'url' | 'expiresAt' | 'kind' | 'emailFailed'>) {
+}: Pick<OneTimeLink, 'email' | 'url' | 'expiresAt' | 'kind' | 'emailFailed'>) {
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const label = kind === 'invite' ? 'Invite link' : 'Reset link';
@@ -62,7 +63,7 @@ export function OneTimeLinkCallout({
         </button>
       </div>
       <p className="issued-callout__body">
-        {`Send this link to them yourself. It works once and expires ${formatActivityTime(expiresAt)}.`}
+        {`Send this link to ${email} yourself. It works once and expires ${formatActivityTime(expiresAt)} (Indiana time).`}
       </p>
     </div>
   );

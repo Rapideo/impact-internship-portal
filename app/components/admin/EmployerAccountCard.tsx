@@ -2,7 +2,7 @@
 //
 // Mounted on the admin employer detail page. Renders status + the
 // invite / resend / revoke actions. Status is resolved by the parent
-// loader (via employerAccountStatus) so we don't double-fetch.
+// loader (via employerAccount) so we don't double-fetch.
 //
 // Destructive actions (revoke, cancel-invite) confirm via the shared
 // ConfirmModal — the visible button is type=button and only opens the

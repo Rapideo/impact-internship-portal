@@ -30,7 +30,7 @@ vi.stubEnv('APP_URL', 'http://localhost:5173');
 import { checkLink, redeemLink, type Delivery } from '~/lib/account-links.server';
 import { signIn } from '~/lib/auth.server';
 import {
-  employerAccountStatus,
+  employerAccount,
   inviteEmployerUser,
   resendEmployerInvite,
   revokeEmployerAccess,
@@ -238,16 +238,16 @@ describe('invites', () => {
 
   it('employer invites: status, resend and revoke', async () => {
     const bystander = await activeAccount('bystander');
-    expect(await employerAccountStatus(EMPLOYER)).toBe('none');
+    expect((await employerAccount(EMPLOYER)).status).toBe('none');
     const invite = await inviteEmployerUser({ employerId: EMPLOYER, email: email('boss') });
-    expect(await employerAccountStatus(EMPLOYER)).toBe('pending');
+    expect((await employerAccount(EMPLOYER)).status).toBe('pending');
     const again = await resendEmployerInvite({ employerId: EMPLOYER });
     expect(await checkLink(tokenIn(again))).toMatchObject({ userId: invite.userId });
     await db.update(authUsers).set({ emailVerified: true }).where(eq(authUsers.id, invite.userId));
-    expect(await employerAccountStatus(EMPLOYER)).toBe('active');
+    expect((await employerAccount(EMPLOYER)).status).toBe('active');
     await expect(resendEmployerInvite({ employerId: EMPLOYER })).rejects.toThrow(/No pending/);
     await revokeEmployerAccess({ employerId: EMPLOYER });
-    expect(await employerAccountStatus(EMPLOYER)).toBe('none');
+    expect((await employerAccount(EMPLOYER)).status).toBe('none');
     expect((await ourUsers()).map((u) => u.id)).toEqual([bystander]);
     expect(await linksOf(invite.userId)).toEqual([]);
   });
@@ -293,7 +293,7 @@ describe('email', () => {
 
   it('sends the invite and the reset link when configured', async () => {
     const { userId, ...delivery } = await inviteAccount(employer('mail'));
-    expect(delivery).toEqual({ delivered: 'email' });
+    expect(delivery).toEqual({ delivered: 'email', email: email('mail') });
     expect(sendEmail).toHaveBeenLastCalledWith(
       expect.objectContaining({
         to: email('mail'),
@@ -301,7 +301,7 @@ describe('email', () => {
       }),
     );
     await db.update(authUsers).set({ emailVerified: true }).where(eq(authUsers.id, userId));
-    expect(await createResetLink({ userId })).toEqual({ delivered: 'email' });
+    expect(await createResetLink({ userId })).toEqual({ delivered: 'email', email: email('mail') });
     expect(sendEmail).toHaveBeenLastCalledWith(
       expect.objectContaining({ text: expect.stringContaining('/auth/reset?token=') }),
     );

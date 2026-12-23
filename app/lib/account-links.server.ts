@@ -30,6 +30,8 @@ const LINKS = {
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 export interface IssuedLink {
+  /** Whose link it is, read from the account it was made for. Never show the link without it. */
+  email: string;
   url: string;
   expiresAt: Date;
 }
@@ -52,7 +54,11 @@ export async function cancelLinks(tx: Tx, userId: string): Promise<void> {
  */
 export async function issueLinkOn(tx: Tx, userId: string, kind: LinkKind): Promise<IssuedLink> {
   const [user] = await tx
-    .select({ emailVerified: authUsers.emailVerified, deactivatedAt: authUsers.deactivatedAt })
+    .select({
+      email: authUsers.email,
+      emailVerified: authUsers.emailVerified,
+      deactivatedAt: authUsers.deactivatedAt,
+    })
     .from(authUsers)
     .where(eq(authUsers.id, userId))
     .for('update');
@@ -71,7 +77,8 @@ export async function issueLinkOn(tx: Tx, userId: string, kind: LinkKind): Promi
   await tx
     .insert(authVerifications)
     .values({ identifier: `${LINK_PREFIX}${token}`, value: userId, expiresAt });
-  return { url: `${new URL(env.APP_URL).origin}${LINKS[kind].path}?token=${token}`, expiresAt };
+  const url = `${new URL(env.APP_URL).origin}${LINKS[kind].path}?token=${token}`;
+  return { email: user.email, url, expiresAt };
 }
 
 /**
@@ -144,15 +151,15 @@ export interface OneTimeLink extends IssuedLink {
 }
 
 /** How a link reaches its owner: by email, or handed to the admin to pass on. */
-export type Delivery = { delivered: 'email' } | OneTimeLink;
+export type Delivery = { delivered: 'email'; email: string } | OneTimeLink;
 
 /**
- * Email a link, or return it if email is not set up or fails. A returned link is for a
+ * Email a link to its owner, or return it if email is not set up or fails. A returned link is for a
  * signed-in admin only; never show one to whoever asked for the reset.
  */
 export async function deliverLink(
   link: IssuedLink,
-  to: { kind: LinkKind; email: string; employerName?: string | null },
+  to: { kind: LinkKind; employerName?: string | null },
 ): Promise<Delivery> {
   const tryEmail = emailConfigured();
   if (tryEmail) {
@@ -166,8 +173,8 @@ export async function deliverLink(
               programName,
             })
           : renderPasswordReset({ resetUrl: link.url, programName });
-      await sendEmail({ to: to.email, ...mail });
-      return { delivered: 'email' };
+      await sendEmail({ to: link.email, ...mail });
+      return { delivered: 'email', email: link.email };
     } catch (err) {
       // Only our own error's reason: any other message could quote the address or the link.
       const reason = err instanceof EmailSendError ? err.reason : 'unexpected error';

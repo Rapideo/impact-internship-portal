@@ -215,7 +215,6 @@ export async function inviteAccount(args: NewAccount): Promise<{ userId: string 
   });
   const delivery = await deliverLink(invite.link, {
     kind: 'invite',
-    email: invite.user.email,
     employerName: invite.name,
   });
   return { userId: invite.user.id, ...delivery };
@@ -253,7 +252,7 @@ async function sendLink(userId: string, kind: 'invite' | 'reset'): Promise<Deliv
   const account = await getAccount(userId);
   if (!account) throw new AccountError('Account not found.');
   const link = await issueLink(userId, kind);
-  return deliverLink(link, { kind, email: account.email, employerName: account.employerName });
+  return deliverLink(link, { kind, employerName: account.employerName });
 }
 
 /**

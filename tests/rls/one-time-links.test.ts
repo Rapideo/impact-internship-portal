@@ -28,6 +28,7 @@ vi.stubEnv('APP_URL', 'http://localhost:5173');
 
 import { checkLink } from '~/lib/account-links.server';
 import * as adminQueries from '~/lib/admin-queries.server';
+import * as users from '~/lib/users.server';
 import { alertIn, cookieFrom, visit, type Page } from './app-handler';
 
 const PASSWORD = 'Made-Up-Passw0rd';
@@ -121,6 +122,7 @@ const FORMS = [
     path: '/admin/settings/users/new',
     form: { email: NEW_EMAIL, role: 'admin', credential: 'invite' },
     label: 'Invite link',
+    to: NEW_EMAIL,
     whenEmailed: '/admin/settings/users?created=1',
   },
   {
@@ -129,6 +131,7 @@ const FORMS = [
     path: manage(INVITED),
     form: { intent: 'resend' },
     label: 'Invite link',
+    to: INVITED.email,
     whenEmailed: '/admin/settings/users?resent=1',
   },
   {
@@ -136,6 +139,7 @@ const FORMS = [
     path: employerPage,
     form: { intent: 'invite', email: NEW_EMAIL },
     label: 'Invite link',
+    to: NEW_EMAIL,
     whenEmailed: `${employerPage}?account=invited`,
   },
   {
@@ -144,6 +148,7 @@ const FORMS = [
     path: employerPage,
     form: { intent: 'resend' },
     label: 'Invite link',
+    to: INVITED.email,
     whenEmailed: `${employerPage}?account=resent`,
   },
   {
@@ -151,6 +156,7 @@ const FORMS = [
     path: manage(ACTIVE),
     form: { intent: 'reset-link' },
     label: 'Reset link',
+    to: ACTIVE.email,
     whenEmailed: null,
   },
 ] as {
@@ -159,6 +165,7 @@ const FORMS = [
   path: string;
   form: Record<string, string>;
   label: string;
+  to: string;
   whenEmailed: string | null;
 }[];
 
@@ -167,7 +174,7 @@ const expectPrivateReply = (page: Page) => {
   expect(page.headers.get('Cache-Control')).toBe('no-store');
 };
 
-describe.each(FORMS)('$name', ({ before, path, form, label, whenEmailed }) => {
+describe.each(FORMS)('$name', ({ before, path, form, label, to, whenEmailed }) => {
   beforeEach(() => before?.());
 
   it('shows the link once, on the page and nowhere else', async () => {
@@ -177,6 +184,7 @@ describe.each(FORMS)('$name', ({ before, path, form, label, whenEmailed }) => {
     expect(await checkLink(token)).not.toBeNull();
     expect(page.html).toMatch(new RegExp(`<input[^>]*value="http[^"]*\\?token=${token}"`));
     expect(page.html).toContain(label);
+    expect(page.html).toContain(`Send this link to ${to} yourself.`);
     expect(page.html).not.toContain('The email could not be sent.');
     expect(sendEmail).not.toHaveBeenCalled();
 
@@ -269,6 +277,15 @@ describe('Create reset link', () => {
     expect((await post(manage(ADMIN), reset)).html).toContain(await newToken());
   });
 
+  it('says who was emailed, even if the account cannot be read again', async () => {
+    configureEmail(true);
+    sendEmail.mockImplementation(async () => {
+      vi.spyOn(users, 'getAccount').mockRejectedValue(new Error('made up'));
+    });
+    const reply = await post(dataPath(manage(ACTIVE)), reset);
+    expect(reply.html).toContain(`Reset link emailed to ${ACTIVE.email}.`);
+  });
+
   it('is refused for the others, whatever the page offered', async () => {
     await addInvited();
     for (const [user, message] of [
@@ -285,6 +302,67 @@ describe('Create reset link', () => {
 });
 
 describe("the employer page's account card", () => {
+  const card = (page: Page) => page.html.slice(page.html.indexOf('EMPLOYER LOGIN'));
+  /** Oldest first. */
+  async function addAccounts(...added: { email: string; verified?: true; deactivated?: true }[]) {
+    for (const [i, { email, verified, deactivated }] of added.entries()) {
+      const [user] = await db
+        .insert(authUsers)
+        .values({
+          email,
+          emailVerified: !!verified,
+          deactivatedAt: deactivated ? new Date() : null,
+          createdAt: new Date(Date.UTC(2026, 0, 1 + i)),
+        })
+        .returning();
+      await db
+        .insert(profiles)
+        .values({ userId: user!.id, role: 'employer', employerId: EMPLOYER });
+    }
+  }
+  const A = 'one-time-link-a@example.com';
+  const B = 'one-time-link-b@example.com';
+
+  it('names the person whose link Resend makes, not a newer deactivated one', async () => {
+    await addAccounts({ email: A }, { email: B, deactivated: true });
+    expect((await get(employerPage)).html).toContain(`Invited <strong>${A}</strong>`);
+    const page = await post(employerPage, { intent: 'resend' });
+    expect(await checkLink(await newToken())).toMatchObject({ email: A });
+    expect(card(page)).toContain(`Invited <strong>${A}</strong>`);
+    expect(card(page)).toContain(`Send this link to ${A} yourself.`);
+    expect(page.html).not.toContain(B);
+  });
+
+  it('shows an account in use before newer deactivated and pending ones', async () => {
+    await addAccounts(
+      { email: A, verified: true },
+      { email: B, verified: true, deactivated: true },
+      { email: INVITED.email },
+    );
+    const page = await get(employerPage);
+    expect(page.html).toContain(`Signed in as <strong>${A}</strong>`);
+    expect(page.html).not.toContain(B);
+    // The card offers no Resend here, so it must not quietly pick someone else.
+    const reply = await post(employerPage, { intent: 'resend' });
+    expect(alertIn(reply)).toBe('No pending invite to resend for this employer.');
+    expect(await ourLinks()).toEqual([]);
+  });
+
+  it('shows a pending invite before a deactivated account that was in use', async () => {
+    await addAccounts({ email: A }, { email: B, verified: true, deactivated: true });
+    const page = await get(employerPage);
+    expect(page.html).toContain(`Invited <strong>${A}</strong>`);
+    expect(page.html).not.toContain(B);
+  });
+
+  it('with only deactivated accounts, still shows one but resends nothing', async () => {
+    await addAccounts({ email: A, deactivated: true }, { email: B, deactivated: true });
+    expect((await get(employerPage)).html).toContain(`Invited <strong>${B}</strong>`);
+    const page = await post(employerPage, { intent: 'resend' });
+    expect(alertIn(page)).toBe('No pending invite to resend for this employer.');
+    expect(await ourLinks()).toEqual([]);
+  });
+
   it('shows why an invite was refused', async () => {
     const page = await post(employerPage, {
       intent: 'invite',
