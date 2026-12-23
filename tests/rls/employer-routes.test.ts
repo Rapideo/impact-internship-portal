@@ -243,6 +243,17 @@ describe("saving A's own data", () => {
     }
   });
 
+  it('links each submission on the intern record to a page that opens', async () => {
+    const { path } = write('exit survey');
+    await post(path(A), await survey());
+    const { html } = await visit(`/employer/interns/${A.intern}`, undefined, { cookie });
+    const links = [...html.matchAll(/<tr>.*?href="([^"]+)".*?<\/tr>/gs)].map((m) => m[1]!);
+    expect(links).toHaveLength(2); // the competency assessment and the survey
+    for (const link of links) {
+      expect((await visit(link, undefined, { cookie })).status, link).toBe(200);
+    }
+  });
+
   it('saves the profile, but never its name or id', async () => {
     const page = await post('/employer/profile', {
       contactName: 'Made Up',
