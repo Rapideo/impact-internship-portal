@@ -6,7 +6,8 @@
 // Transparent background — it sits on the navy-deep masthead.
 //
 // Run:  npm run email:logo
-// Then re-render and re-paste the Supabase templates (see docs/deployment.md).
+// Then commit and deploy: emails load the image from the site. Never paste the
+// output of app/emails into Supabase (see docs/deployment.md).
 
 import { chromium } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';

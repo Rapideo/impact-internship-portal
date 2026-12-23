@@ -18,6 +18,8 @@ name: Sync staging branch
 # The push is a plain fast-forward, never forced. If someone has deliberately
 # pointed `staging` at an unmerged branch to test it, this job FAILS rather than
 # clobbering their work — see the error message for the one-line reset.
+#
+# After the Vercel cutover (migration plan, Task 14), Vercel builds `staging`, and the Netlify notes above are history.
 
 on:
   push:

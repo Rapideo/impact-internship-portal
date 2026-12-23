@@ -15,11 +15,11 @@
 - [ ] CI is green
 - [ ] Local tests pass
 - [ ] Manually tested the affected flow(s)
-- [ ] Deploy preview URL loads and behaves as expected
+- [ ] Checked on staging (Vercel previews have no database, so they only prove that the build passes)
 
-## Screenshots / preview link
+## Screenshots / staging link
 
-<!-- Drop the Netlify deploy preview URL here. Add screenshots for visible UI changes. -->
+<!-- Drop the staging URL here. Add screenshots for visible UI changes, with no real people's data. -->
 
 ## Notes for the reviewer
 
