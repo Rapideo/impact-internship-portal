@@ -16,11 +16,18 @@ describe('loginNotice', () => {
     });
   });
 
-  it('explains a dead recovery link, including the same-browser requirement', () => {
-    const n = notice('error=link-invalid');
-    expect(n?.tone).toBe('danger');
-    expect(n?.message).toMatch(/expired|already been used/i);
-    expect(n?.message).toMatch(/same browser/i);
+  it('confirms a password set from an invite, when signing in then failed', () => {
+    expect(notice('accept=ok')).toEqual({
+      tone: 'success',
+      message: 'Your password is set. Sign in with your email and new password.',
+    });
+  });
+
+  it('explains a dead link', () => {
+    expect(notice('error=link-invalid')).toEqual({
+      tone: 'danger',
+      message: 'That link has expired or has already been used. Request a new one.',
+    });
   });
 
   it('explains both employer-scope redirects the employer layout sends', () => {

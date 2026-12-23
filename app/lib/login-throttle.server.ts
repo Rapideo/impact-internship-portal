@@ -6,7 +6,8 @@ import { pgError } from './pg-error';
 import { withTimeout } from './with-timeout';
 
 /**
- * Limits failed sign-ins per key (one key for the address, one for the email). Works like
+ * Limits failed sign-ins per key (one key for the address, one for the email), and requests
+ * for a reset link, under keys of their own. Works like
  * `identity-throttle.server.ts`: the attempt is recorded as a failure before the password
  * is checked and removed if it succeeds. Each of N parallel attempts then counts its own
  * row plus every earlier one, so no more than LOGIN_MAX_FAILURES get past.
@@ -16,6 +17,7 @@ import { withTimeout } from './with-timeout';
 export const LOGIN_WINDOW_MINUTES = 15;
 export const LOGIN_MAX_FAILURES = 10;
 export const LOGIN_DB_TIMEOUT_MS = 4_000;
+export const LOGIN_LIMIT_MESSAGE = `Too many attempts. Wait ${LOGIN_WINDOW_MINUTES} minutes and try again.`;
 const RETENTION_HOURS = 24;
 
 interface Opts {

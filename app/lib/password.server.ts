@@ -42,6 +42,10 @@ export class PasswordQueueFullError extends Error {
   }
 }
 
+/** What to tell whoever ran into `PasswordQueueFullError`. */
+export const BUSY_MESSAGE =
+  "We're handling a lot of sign-ins right now. Wait a moment and try again.";
+
 let jobs = 0;
 let lastJob: Promise<unknown> = Promise.resolve();
 

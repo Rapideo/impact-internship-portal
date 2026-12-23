@@ -273,7 +273,8 @@ describe('login limiter', () => {
     const checks = compare.mock.calls.length;
     const reasons = results.map(({ result }) => (result.ok ? 'ok' : result.reason));
     expect(reasons.filter((reason) => reason === 'invalid')).toHaveLength(checks);
-    expect(reasons.filter((reason) => reason === 'throttled')).toHaveLength(30 - checks);
+    const refused = reasons.filter((reason) => reason === 'throttled' || reason === 'busy');
+    expect(refused).toHaveLength(30 - checks);
     return checks;
   };
 
@@ -295,7 +296,7 @@ describe('login limiter', () => {
     expect(await burst()).toBeLessThanOrEqual(3);
   });
 
-  it('a full password queue throttles without counting a failure, then recovers', async () => {
+  it('a full password queue answers busy without counting a failure, then recovers', async () => {
     const failedOpen = watchLimiter();
     // Holds the queue full until opened.
     let open = () => {};
@@ -306,7 +307,7 @@ describe('login limiter', () => {
 
     for (const email of [ADMIN.email, 'auth-test-nobody@example.com']) {
       const { result, headers } = await attempt(email, PASSWORD);
-      expect(result).toEqual({ ok: false, reason: 'throttled' });
+      expect(result).toEqual({ ok: false, reason: 'busy' });
       expect(headers.getSetCookie()).toEqual([]);
     }
     expect(compare).not.toHaveBeenCalled();

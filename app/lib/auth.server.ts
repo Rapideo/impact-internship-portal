@@ -29,24 +29,6 @@ export interface AuthContext {
 }
 
 /**
- * Pull the role + employer_id claims out of a verified Supabase token's payload. Returns
- * null for missing or unknown claims. Only the login page still uses this.
- *
- * Reads `user_role`, not the top-level `role` claim, which is the Postgres role and stays
- * at 'authenticated'.
- */
-export function decodeRoleFromJwtPayload(
-  payload: unknown,
-): Pick<AuthContext, 'role' | 'employerId'> | null {
-  if (!payload || typeof payload !== 'object') return null;
-  const obj = payload as Record<string, unknown>;
-  const role = obj['user_role'];
-  if (role !== 'admin' && role !== 'employer') return null;
-  const employerId = typeof obj['employer_id'] === 'string' ? (obj['employer_id'] as string) : null;
-  return { role, employerId };
-}
-
-/**
  * Create a Supabase server client bound to the current request's cookies. Being removed:
  * for auth state use `getAuthContext`.
  */
@@ -125,7 +107,8 @@ export async function getAuthContext(
 }
 
 export type SignInResult =
-  { ok: true; auth: AuthContext } | { ok: false; reason: 'invalid' | 'throttled' | 'no-profile' };
+  | { ok: true; auth: AuthContext }
+  | { ok: false; reason: 'invalid' | 'throttled' | 'busy' | 'no-profile' };
 
 /**
  * Sign in with an email and password, adding the session cookie to `headers`.
@@ -133,8 +116,8 @@ export type SignInResult =
  * `invalid` covers a wrong password, an unknown email and an invited or deactivated account.
  * Show one message for all of them, or the page tells strangers who has an account.
  *
- * `throttled` means the password was not checked: too many recent failures, or too many
- * other sign-ins in progress.
+ * `throttled` and `busy` mean the password was not checked: too many recent failures, or too
+ * many other sign-ins in progress. `no-profile` is given only for the right password.
  */
 export async function signIn(
   request: Request,
@@ -160,7 +143,7 @@ export async function signIn(
     }
     // Not the visitor's failure, so it must not count towards locking them out.
     await releaseLoginAttempt(attempt.id);
-    if (err instanceof PasswordQueueFullError) return { ok: false, reason: 'throttled' };
+    if (err instanceof PasswordQueueFullError) return { ok: false, reason: 'busy' };
     throw authFailure('signing in', err);
   }
   // Only if the account changed in the last moment. The cookie is then never sent.

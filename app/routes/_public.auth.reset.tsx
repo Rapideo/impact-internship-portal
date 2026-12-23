@@ -1,14 +1,17 @@
-// Reset password — SP7 Phase D1 rebuild. Loader + action unchanged
-// (Supabase updateUser + signOut + redirect to /login). Default-export body
-// now wraps the AuthShell in <PublicNav>/<PublicFooter> for brand-shell
-// parity with the rest of the auth flow.
+// Reset password — SP7 Phase D1 rebuild. Opened from a one-time link; see link-page.server.ts.
 
-import { Form, Link, redirect, useActionData, useNavigation } from 'react-router';
+import { Form, Link, useActionData, useLoaderData, useNavigation } from 'react-router';
 import type { Route } from './+types/_public.auth.reset';
 import { AuthShell } from '~/components/auth/AuthShell';
 import { PublicNav } from '~/components/nav/PublicNav';
 import { PublicFooter } from '~/components/nav/PublicFooter';
-import { createSupabaseServerClient, getAuthContext } from '~/lib/auth.server';
+import { signOut } from '~/lib/auth.server';
+import {
+  leaveLinkPage,
+  LINK_PAGE_HEADERS,
+  loadLinkPage,
+  submitLinkPage,
+} from '~/lib/link-page.server';
 
 const NAV_LINKS = [
   { to: '/', label: 'Back to home' },
@@ -22,45 +25,27 @@ const FOOTER_LINKS = [
 
 export const meta: Route.MetaFunction = () => [{ title: 'Reset your password · Equus Portal' }];
 
-export async function loader({ request }: Route.LoaderArgs) {
-  const headers = new Headers();
-  const auth = await getAuthContext(request, headers);
-  if (!auth) {
-    // No valid session — the recovery link is invalid or expired.
-    throw redirect('/login', { headers });
-  }
-  return null;
-}
+export const headers: Route.HeadersFunction = () => LINK_PAGE_HEADERS;
+
+export const loader = ({ request }: Route.LoaderArgs) => loadLinkPage(request);
 
 export async function action({ request }: Route.ActionArgs) {
+  const result = await submitLinkPage(request);
+  if ('error' in result) return result;
+
+  // That ended the person's own sessions. This ends the one in this browser, whoever's it is,
+  // because /login sends anyone signed in straight to their dashboard.
   const headers = new Headers();
-  const formData = await request.formData();
-  const password = String(formData.get('password') ?? '');
-  const confirm = String(formData.get('confirm') ?? '');
-
-  if (password.length < 12) {
-    return { error: 'Password must be at least 12 characters.' };
+  try {
+    await signOut(request, headers);
+  } catch (err) {
+    console.error(err); // the password is already changed, so do not report a failure
   }
-  if (password !== confirm) {
-    return { error: 'Passwords do not match.' };
-  }
-
-  const supabase = createSupabaseServerClient(request, headers);
-  const { error } = await supabase.auth.updateUser({ password });
-  if (error) {
-    return { error: 'Could not update password. Please try again.' };
-  }
-
-  // Sign out the recovery session so the user actually has to enter the new
-  // password. Without this the recovery session cookie remains valid and the
-  // user is silently bounced from /login to their dashboard, skipping the
-  // "use the new password" UX. (Behaviour inherited from the SP1 placeholder.)
-  await supabase.auth.signOut();
-
-  throw redirect('/login?reset=ok', { headers });
+  throw leaveLinkPage('/login?reset=ok', headers);
 }
 
 export default function ResetPasswordPage() {
+  const { token } = useLoaderData<typeof loader>();
   const actionData = useActionData<typeof action>();
   const navigation = useNavigation();
   const isSubmitting = navigation.state === 'submitting';
@@ -84,6 +69,7 @@ export default function ResetPasswordPage() {
         ) : null}
 
         <Form method="post">
+          <input type="hidden" name="token" value={token} />
           <label className="auth__field" htmlFor="reset-password">
             <span className="auth__field-label">New password</span>
             <input

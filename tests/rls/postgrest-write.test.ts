@@ -94,7 +94,7 @@ describe('PostgREST: employer write path (JWT hook regression guard)', () => {
     // PostgREST reads top-level `role` and does `SET LOCAL ROLE <value>`.
     // It must be `authenticated` (a real Postgres role), NOT 'employer'.
     expect(claims.role).toBe('authenticated');
-    // App role lives under `user_role` (read by RLS policies + decodeRoleFromJwtPayload).
+    // App role lives under `user_role` (read by RLS policies).
     expect(claims.user_role).toBe('employer');
     expect(claims.employer_id).toBe(EMPLOYER1_ID);
 

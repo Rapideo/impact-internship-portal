@@ -7,7 +7,6 @@ export default [
     route('auth/forgot', 'routes/_public.auth.forgot.tsx'),
     route('auth/reset', 'routes/_public.auth.reset.tsx'),
     route('auth/accept', 'routes/_public.auth.accept.tsx'),
-    route('auth/callback', 'routes/_public.auth.callback.tsx'),
     route('sign-out', 'routes/sign-out.ts'),
 
     // Intern self-assessment flow (sub-project 4 Phase C)

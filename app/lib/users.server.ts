@@ -216,6 +216,24 @@ export async function createResetLink(args: { userId: string }): Promise<Deliver
   return sendLink(args.userId, 'reset');
 }
 
+/**
+ * Email a reset link to whoever asked for one on the forgot-password page. Never throws and
+ * returns nothing, so the page cannot reveal whether the account exists, or the link.
+ */
+export async function emailResetLink(address: string): Promise<void> {
+  try {
+    const [user] = await db
+      .select({ id: authUsers.id })
+      .from(authUsers)
+      .where(eq(authUsers.email, normaliseEmail(address)));
+    if (user) await createResetLink({ userId: user.id });
+  } catch (err) {
+    // An invited or deactivated account, which gets no link.
+    if (err instanceof AccountError) return;
+    console.error(authFailure('sending a reset link', err).message);
+  }
+}
+
 async function sendLink(userId: string, kind: 'invite' | 'reset'): Promise<Delivery> {
   const account = await getAccount(userId);
   if (!account) throw new AccountError('Account not found.');

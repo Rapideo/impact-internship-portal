@@ -1,13 +1,17 @@
-// Accept invite — SP7 Phase D1 rebuild. Loader + action unchanged. Default
-// export now wraps the AuthShell in <PublicNav>/<PublicFooter> for brand
-// shell parity.
+// Accept invite — SP7 Phase D1 rebuild. Opened from a one-time link; see link-page.server.ts.
 
-import { Form, redirect, useActionData, useNavigation } from 'react-router';
+import { Form, useActionData, useLoaderData, useNavigation } from 'react-router';
 import type { Route } from './+types/_public.auth.accept';
 import { AuthShell } from '~/components/auth/AuthShell';
 import { PublicNav } from '~/components/nav/PublicNav';
 import { PublicFooter } from '~/components/nav/PublicFooter';
-import { createSupabaseServerClient, getAuthContext } from '~/lib/auth.server';
+import { signIn, signOut, type SignInResult } from '~/lib/auth.server';
+import {
+  leaveLinkPage,
+  LINK_PAGE_HEADERS,
+  loadLinkPage,
+  submitLinkPage,
+} from '~/lib/link-page.server';
 
 const NAV_LINKS = [
   { to: '/', label: 'Back to home' },
@@ -21,43 +25,36 @@ const FOOTER_LINKS = [
 
 export const meta: Route.MetaFunction = () => [{ title: 'Accept your invite · Equus Portal' }];
 
-export async function loader({ request }: Route.LoaderArgs) {
-  const headers = new Headers();
-  const auth = await getAuthContext(request, headers);
-  if (!auth) {
-    // No session — most likely they bookmarked the page or the invite link
-    // expired without hitting /auth/callback first. Send them to /login.
-    throw redirect('/login', { headers });
-  }
-  return null;
-}
+export const headers: Route.HeadersFunction = () => LINK_PAGE_HEADERS;
+
+export const loader = ({ request }: Route.LoaderArgs) => loadLinkPage(request);
 
 export async function action({ request }: Route.ActionArgs) {
-  const headers = new Headers();
-  const formData = await request.formData();
-  const password = String(formData.get('password') ?? '');
-  const confirm = String(formData.get('confirm') ?? '');
+  const credentials = await submitLinkPage(request);
+  if ('error' in credentials) return credentials;
 
-  if (password.length < 12) {
-    return { error: 'Password must be at least 12 characters.' };
-  }
-  if (password !== confirm) {
-    return { error: 'Passwords do not match.' };
-  }
-
-  const supabase = createSupabaseServerClient(request, headers);
-  const { error } = await supabase.auth.updateUser({ password });
-  if (error) {
-    return { error: 'Could not save password. Please try again.' };
+  // The password is set and the link used up, so nothing after this may report a failure.
+  // First end the session of whoever was signed in here.
+  const signedOut = new Headers();
+  try {
+    await signOut(request, signedOut);
+  } catch (err) {
+    console.error(err);
   }
 
-  // Re-read role from the (still-valid) session to route to the correct shell.
-  const auth = await getAuthContext(request, headers);
-  const dest = auth?.role === 'admin' ? '/admin' : '/employer';
-  throw redirect(dest, { headers });
+  const signedIn = new Headers();
+  let result: SignInResult | undefined;
+  try {
+    result = await signIn(request, signedIn, credentials);
+  } catch (err) {
+    console.error(err);
+  }
+  if (!result?.ok) throw leaveLinkPage('/login?accept=ok', signedOut);
+  throw leaveLinkPage(result.auth.role === 'admin' ? '/admin' : '/employer', signedIn);
 }
 
 export default function AcceptInvitePage() {
+  const { token } = useLoaderData<typeof loader>();
   const actionData = useActionData<typeof action>();
   const navigation = useNavigation();
   const isSubmitting = navigation.state === 'submitting';
@@ -87,6 +84,7 @@ export default function AcceptInvitePage() {
         ) : null}
 
         <Form method="post">
+          <input type="hidden" name="token" value={token} />
           <label className="auth__field" htmlFor="accept-password">
             <span className="auth__field-label">New password</span>
             <input

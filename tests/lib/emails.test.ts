@@ -74,7 +74,7 @@ describe('escapeHtml', () => {
 
 describe('renderPasswordReset', () => {
   const mail = renderPasswordReset({
-    resetUrl: 'https://example.test/auth/callback?next=/auth/reset',
+    resetUrl: 'https://example.test/auth/reset?token=made-up',
     programName: 'Equus Internship Program',
   });
 
@@ -83,8 +83,8 @@ describe('renderPasswordReset', () => {
   });
 
   it('links the reset URL and ships a plain-text alternative', () => {
-    expect(mail.html).toContain('https://example.test/auth/callback?next=/auth/reset');
-    expect(mail.text).toContain('https://example.test/auth/callback?next=/auth/reset');
+    expect(mail.html).toContain('https://example.test/auth/reset?token=made-up');
+    expect(mail.text).toContain('https://example.test/auth/reset?token=made-up');
   });
 
   it('is wrapped in the branded layout', () => {
@@ -100,7 +100,7 @@ describe('renderPasswordReset', () => {
   });
 
   it('shows the raw link under the button for clients that block buttons', () => {
-    const url = 'https://example.test/auth/callback?next=/auth/reset';
+    const url = 'https://example.test/auth/reset?token=made-up';
     expect(mail.html).toContain(`>${url}</a>`);
     // button href + fallback href + fallback link text
     expect(mail.html.split(url).length - 1).toBe(3);
@@ -110,7 +110,7 @@ describe('renderPasswordReset', () => {
 describe('renderEmployerInvite', () => {
   const mail = renderEmployerInvite({
     employerName: 'Riverbend Manufacturing',
-    acceptUrl: 'https://example.test/auth/callback?next=/auth/accept',
+    acceptUrl: 'https://example.test/auth/accept?token=made-up',
     programName: 'Equus Internship Program',
   });
 

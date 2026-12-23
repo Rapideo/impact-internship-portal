@@ -46,6 +46,12 @@ authored as plain string-builders in `app/emails/` and pasted into the
 Supabase dashboard for v1 launch (Supabase Auth sends the actual mail; we
 just override its hosted templates so the look matches the rest of the app).
 
+> **Do not re-render or paste these while the live site still uses Supabase for sign-in**
+> (warning added 2026-12-22). The wording in `app/emails/` now describes the portal's own
+> links, which work in any browser and last 1 hour (reset) or 7 days (invite). Supabase's links
+> do not behave that way, so the new wording would mislead people. The correct HTML for the live
+> projects is the committed copy in `supabase/templates/`; leave those files as they are.
+
 Templates to configure:
 
 | Source file                       | Dashboard template (Authentication -> Email Templates) |
