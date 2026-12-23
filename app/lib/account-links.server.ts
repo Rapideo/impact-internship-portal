@@ -5,7 +5,7 @@ import { authUsers, authVerifications } from '../../db/schema';
 import { renderEmployerInvite } from '../emails/employer-invite';
 import { renderPasswordReset } from '../emails/password-reset';
 import { AccountError, authFailure } from './auth.server';
-import { getAuth, LINK_PREFIX } from './better-auth.server';
+import { getAuth, LINK_PREFIX, linkIdentifier } from './better-auth.server';
 import { db, type Tx } from './db.server';
 import { emailConfigured, EmailSendError, resolveProgramName, sendEmail } from './email.server';
 import { env } from './env.server';
@@ -76,7 +76,7 @@ export async function issueLinkOn(tx: Tx, userId: string, kind: LinkKind): Promi
   const expiresAt = new Date(Date.now() + LINKS[kind].lifetime);
   await tx
     .insert(authVerifications)
-    .values({ identifier: `${LINK_PREFIX}${token}`, value: userId, expiresAt });
+    .values({ identifier: linkIdentifier(token), value: userId, expiresAt });
   const url = `${new URL(env.APP_URL).origin}${LINKS[kind].path}?token=${token}`;
   return { email: user.email, url, expiresAt };
 }
@@ -104,7 +104,7 @@ export async function checkLink(token: string): Promise<{ userId: string; email:
       .innerJoin(authUsers, eq(sql`${authUsers.id}::text`, authVerifications.value))
       .where(
         and(
-          eq(authVerifications.identifier, `${LINK_PREFIX}${token}`),
+          eq(authVerifications.identifier, linkIdentifier(token)),
           gt(authVerifications.expiresAt, new Date()),
           isNull(authUsers.deactivatedAt),
         ),
@@ -128,8 +128,9 @@ export type RedeemResult =
  * happen together or not at all, so if this throws, the link still works.
  */
 export async function redeemLink(token: string, password: string): Promise<RedeemResult> {
-  // Better Auth does not know about deactivation. An account deactivated after this check is
-  // still safe: deactivating cancels its links.
+  // Always first. Better Auth also accepts a token exactly as the database holds it, so without
+  // this check a stolen hash would open the link. It does not know about deactivation either; an
+  // account deactivated after this check is still safe, because that cancels its links.
   const link = await checkLink(token);
   if (!link) return { ok: false, reason: 'invalid-link' };
   if (passwordProblem(password)) return { ok: false, reason: 'invalid-password' };

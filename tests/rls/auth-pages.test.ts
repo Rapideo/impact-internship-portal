@@ -19,7 +19,7 @@ import { db } from '~/lib/db.server';
 vi.stubEnv('BETTER_AUTH_SECRET', 'made-up-for-tests-0123456789-abcdefghijkl');
 vi.stubEnv('APP_URL', 'http://localhost:5173');
 
-import { issueLink } from '~/lib/account-links.server';
+import { checkLink, issueLink } from '~/lib/account-links.server';
 import { getAuthContext } from '~/lib/auth.server';
 import { getResend } from '~/lib/email.server';
 import { reserveLoginAttempt } from '~/lib/login-throttle.server';
@@ -422,12 +422,11 @@ describe('/auth/forgot', () => {
     expect(work).toHaveLength(5);
     expect(log).not.toHaveBeenCalled(); // having no link to send is not a failure
     expect(send).toHaveBeenCalledTimes(1);
-    const [link] = await linksOf(EMPLOYER.id);
-    const token = link!.identifier.replace('reset-password:', '');
-    expect(send.mock.calls[0]![0]).toMatchObject({
-      to: EMPLOYER.email,
-      text: expect.stringContaining(`/auth/reset?token=${token}`),
-    });
+    expect(await linksOf(EMPLOYER.id)).toHaveLength(1);
+    const { to, text } = send.mock.calls[0]![0] as { to: string; text: string };
+    expect(to).toBe(EMPLOYER.email);
+    const [, token] = /\/auth\/reset\?token=([\w-]{43})/.exec(text)!;
+    expect(await checkLink(token!)).toMatchObject({ email: EMPLOYER.email });
     for (const { id: userId } of [INVITED, DEACTIVATED, NO_PROFILE]) {
       expect(await linksOf(userId)).toEqual([]);
     }
@@ -459,14 +458,14 @@ describe('/auth/forgot', () => {
       vi.spyOn(console, level).mockImplementation(() => {}),
     );
     const logged = () => logs.flatMap((spy) => spy.mock.calls.flat().map(String)).join('\n');
-    configureEmail().mockResolvedValue({
+    const send = configureEmail().mockResolvedValue({
       data: null,
       error: { name: 'validation_error', message: `bad address ${EMPLOYER.email}` },
     });
     const work = onVercel();
     const page = await ask(EMPLOYER.email);
     await Promise.all(work);
-    const token = (await linksOf(EMPLOYER.id))[0]!.identifier.replace('reset-password:', '');
+    const [, token] = /token=([\w-]{43})/.exec((send.mock.calls[0]![0] as { text: string }).text)!;
     expect(page.html).not.toContain(token);
     expect(logged()).toContain('validation_error');
     expect(logged()).not.toContain('returning the link'); // it was thrown away

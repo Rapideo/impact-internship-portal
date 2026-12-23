@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { betterAuth, type GenericEndpointContext } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { APIError } from 'better-auth/api';
@@ -37,6 +38,13 @@ async function refuseUnusableAccount({ userId }: { userId: string }): Promise<vo
 
 /** How `resetPassword` names its tokens in `auth.verifications`. Invites are stored alike. */
 export const LINK_PREFIX = 'reset-password:';
+
+/**
+ * What `auth.verifications` holds for a one-time link's token: a hash, so that reading the database
+ * or a backup gives nobody a working link. No salt is needed, as the token is 32 random bytes.
+ */
+export const linkIdentifier = (token: string): string =>
+  LINK_PREFIX + createHash('sha256').update(token).digest('hex');
 
 /**
  * Confirm the account whose one-time link is being used up. Runs inside `resetPassword`'s
@@ -89,8 +97,18 @@ function createAuth() {
       session: { create: { before: refuseUnusableAccount } },
       verification: { delete: { before: confirmLinkOwner } },
     },
-    // `verification.storeIdentifier` stays at its default, plain: the one-time links look
-    // tokens up by identifier.
+    verification: {
+      storeIdentifier: {
+        default: 'plain',
+        // Not Better Auth's own 'hashed', which drops the prefix that `confirmLinkOwner` and
+        // `cancelLinks` go by.
+        overrides: {
+          [LINK_PREFIX]: {
+            hash: async (identifier) => linkIdentifier(identifier.slice(LINK_PREFIX.length)),
+          },
+        },
+      },
+    },
     logger: {
       // The message only. The arguments can be database errors, which quote tokens and emails.
       log: (level, message) => console[level === 'error' ? 'error' : 'warn'](`[auth] ${message}`),

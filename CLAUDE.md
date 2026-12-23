@@ -221,6 +221,7 @@ npm run dev                                  # http://localhost:5173; stop the d
 ### One-time links
 
 - `app/lib/account-links.server.ts` makes invite links (`/auth/accept`, 7 days) and reset links (`/auth/reset`, 1 hour). Each works once, in any browser. A new link cancels that person's earlier ones, and so does deactivating them.
+- The database holds only a SHA-256 hash of a link's token (`linkIdentifier`), so a link cannot be looked up again, only replaced. `redeemLink` must call `checkLink` before Better Auth's `resetPassword`, which would also accept the stored hash.
 - **Whoever holds a link can take over the account.** Never log one, and never put one in loader data or an address. Give it only to a signed-in admin, as an action's result, shown by `<OneTimeLinkCallout>` with the owner's address beside it.
 - Opening the page only checks the link. Email scanners open links, so only submitting the form uses it up.
 - The link pages send `Referrer-Policy: strict-origin` and `Cache-Control: no-store`, from both `link-page.server.ts` and `vercel.json`. Not `no-referrer`: browsers then send `Origin: null` with the form, and React Router refuses it.

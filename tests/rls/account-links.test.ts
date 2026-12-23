@@ -1,5 +1,6 @@
 // One-time links against a real database. Owns the users below; everything else cascades,
 // except their links, which have no foreign key.
+import { createHash } from 'node:crypto';
 import { inspect } from 'node:util';
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import bcrypt from 'bcryptjs';
@@ -19,7 +20,8 @@ vi.stubEnv('APP_URL', 'http://localhost:5173');
 import { checkLink, issueLink, issueLinkOn, redeemLink } from '~/lib/account-links.server';
 import { getAuth } from '~/lib/better-auth.server';
 import { hashPassword, MAX_PASSWORD_JOBS } from '~/lib/password.server';
-import { deactivateAccount } from '~/lib/users.server';
+import { cancelInvite, deactivateAccount } from '~/lib/users.server';
+import { visit } from './app-handler';
 
 const PASSWORD = 'Made-Up-Passw0rd';
 const NEW_PASSWORD = 'Another-Made-Up-1';
@@ -102,9 +104,7 @@ describe('issueLink', () => {
       const { url, expiresAt } = await issueLink(user.id, kind);
       expect(url).toMatch(new RegExp(`^http://localhost:5173${path}\\?token=[\\w-]{43}$`));
       expect(Math.abs(expiresAt.getTime() - Date.now() - ms)).toBeLessThan(10_000);
-      expect(await linksOf(user.id)).toMatchObject([
-        { identifier: `reset-password:${tokenIn(url)}`, expiresAt },
-      ]);
+      expect(await linksOf(user.id)).toMatchObject([{ expiresAt }]);
       expect(await checkLink(tokenIn(url))).toEqual({ userId: user.id, email: user.email });
     },
   );
@@ -118,6 +118,14 @@ describe('issueLink', () => {
     expect(await checkLink(other)).not.toBeNull();
   });
 
+  it('cancelling an invite cancels its link', async () => {
+    const token = await newToken(INVITED.id, 'invite');
+    await cancelInvite({ userId: INVITED.id });
+    expect(await linksOf(INVITED.id)).toEqual([]);
+    expect(await checkLink(token)).toBeNull();
+    expect(await redeemLink(token, NEW_PASSWORD)).toEqual(INVALID);
+  });
+
   it('leaves one link when two are issued at once', async () => {
     let second: Promise<{ url: string }> | undefined;
     await db.transaction(async (tx) => {
@@ -127,7 +135,8 @@ describe('issueLink', () => {
       await new Promise((resolve) => setTimeout(resolve, 200));
     });
     const token = tokenIn((await second!).url);
-    expect(await linksOf(ACTIVE.id)).toMatchObject([{ identifier: `reset-password:${token}` }]);
+    expect(await linksOf(ACTIVE.id)).toHaveLength(1);
+    expect(await checkLink(token)).not.toBeNull();
   });
 
   it('refuses a deactivated or missing account and a kind that does not fit', async () => {
@@ -140,6 +149,53 @@ describe('issueLink', () => {
       .where(eq(authUsers.id, ACTIVE.id));
     await expect(issueLink(ACTIVE.id, 'reset')).rejects.toThrow(/deactivated/);
     for (const userId of USER_IDS) expect(await linksOf(userId)).toEqual([]);
+  });
+});
+
+// Whoever can read the database, or a backup of it, must not be able to open anyone's link.
+describe('what the database holds', () => {
+  const WAYS = [
+    ['invite', INVITED, '/auth/accept'],
+    ['reset', ACTIVE, '/auth/reset'],
+  ] as const;
+
+  it.each(WAYS)('is only a hash of an %s token', async (kind, user) => {
+    const token = await newToken(user.id, kind);
+    const [link] = await linksOf(user.id);
+    const hash = createHash('sha256').update(token).digest('hex');
+    expect(link!.identifier).toBe(`reset-password:${hash}`);
+    expect(inspect(link)).not.toContain(token);
+  });
+
+  it.each(WAYS)('does not open the %s page or set a password', async (kind, user, path) => {
+    const token = await newToken(user.id, kind);
+    const [link] = await linksOf(user.id);
+    const before = await sessionsOf(user.id);
+    const hash = link!.identifier.replace('reset-password:', '');
+    for (const stolen of [hash, link!.identifier, link!.id]) {
+      expect(await checkLink(stolen)).toBeNull();
+      expect(await redeemLink(stolen, NEW_PASSWORD)).toEqual(INVALID);
+      const address = `${path}?token=${encodeURIComponent(stolen)}`;
+      const form = { token: stolen, password: NEW_PASSWORD, confirm: NEW_PASSWORD };
+      for (const page of [await visit(address), await visit(address, form)]) {
+        expect(page.location).toBe('/login?error=link-invalid');
+      }
+    }
+    expect(await passwordIs(user.id, NEW_PASSWORD)).toBe(false);
+    expect(await sessionsOf(user.id)).toEqual(before);
+    expect(await isConfirmed(user.id)).toBe(kind === 'reset');
+    expect(await linksOf(user.id)).toEqual([link]); // and the real one still works
+    expect(await redeemLink(token, NEW_PASSWORD)).toMatchObject({ ok: true });
+    expect(await linksOf(user.id)).toEqual([]);
+  });
+
+  // Why `redeemLink` asks `checkLink` first. If this fails, Better Auth no longer accepts it.
+  it('would be accepted by Better Auth itself', async () => {
+    await newToken(ACTIVE.id, 'reset');
+    const [link] = await linksOf(ACTIVE.id);
+    const token = link!.identifier.replace('reset-password:', '');
+    await getAuth().api.resetPassword({ body: { token, newPassword: NEW_PASSWORD } });
+    expect(await passwordIs(ACTIVE.id, NEW_PASSWORD)).toBe(true);
   });
 });
 

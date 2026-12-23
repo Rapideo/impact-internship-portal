@@ -109,12 +109,14 @@ const ourLinks = () =>
     .select()
     .from(authVerifications)
     .where(sql`${authVerifications.value} IN (SELECT id::text FROM auth.users WHERE ${OURS})`);
-/** The only link our users have: each test makes one. */
-async function newToken() {
-  const links = await ourLinks();
-  expect(links).toHaveLength(1);
-  return links[0]!.identifier.replace('reset-password:', '');
+/** The token of the link in a page or an email, which must be the only link our users have. */
+async function tokenIn(text: string) {
+  const token = /\?token=([\w-]{43})(?![\w-])/.exec(text)![1]!;
+  expect(await ourLinks()).toHaveLength(1);
+  expect(await checkLink(token)).not.toBeNull();
+  return token;
 }
+const emailedToken = () => tokenIn((sendEmail.mock.calls[0]![0] as { text: string }).text);
 
 const FORMS = [
   {
@@ -180,8 +182,7 @@ describe.each(FORMS)('$name', ({ before, path, form, label, to, whenEmailed }) =
   it('shows the link once, on the page and nowhere else', async () => {
     const page = await post(path, form);
     expectPrivateReply(page);
-    const token = await newToken();
-    expect(await checkLink(token)).not.toBeNull();
+    const token = await tokenIn(page.html);
     expect(page.html).toMatch(new RegExp(`<input[^>]*value="http[^"]*\\?token=${token}"`));
     expect(page.html).toContain(label);
     expect(page.html).toContain(`Send this link to ${to} yourself.`);
@@ -205,7 +206,7 @@ describe.each(FORMS)('$name', ({ before, path, form, label, to, whenEmailed }) =
   it('keeps the data reply out of caches too', async () => {
     const reply = await post(dataPath(path), form);
     expectPrivateReply(reply);
-    expect(reply.html).toContain(await newToken());
+    expect(await tokenIn(reply.html)).toBeTruthy();
   });
 
   it('with email on, sends the link and does not show it', async () => {
@@ -213,7 +214,7 @@ describe.each(FORMS)('$name', ({ before, path, form, label, to, whenEmailed }) =
     const page = await post(path, form);
     expect(sendEmail).toHaveBeenCalledTimes(1);
     expect(page.location).toBe(whenEmailed);
-    expect(page.html).not.toContain(await newToken());
+    expect(page.html).not.toContain(await emailedToken());
     if (!whenEmailed) expect(page.html).toContain(`Reset link emailed to ${ACTIVE.email}.`);
   });
 
@@ -222,7 +223,7 @@ describe.each(FORMS)('$name', ({ before, path, form, label, to, whenEmailed }) =
     sendEmail.mockRejectedValue(new Error('made up'));
     const page = await post(path, form);
     expectPrivateReply(page);
-    const token = await newToken();
+    const token = await emailedToken();
     expect(page.html).toContain(`?token=${token}"`);
     expect(page.html).toContain('The email could not be sent.');
     expect(
@@ -238,7 +239,7 @@ it('a link is kept out of caches even if the page then fails to load', async () 
   vi.spyOn(adminQueries, 'listAllEmployers').mockRejectedValueOnce(new Error('made up'));
   const page = await post(manage(ACTIVE), { intent: 'reset-link' });
   expect(page.status).toBe(500);
-  expect(await newToken()).toBeTruthy();
+  expect(await ourLinks()).toHaveLength(1);
   expect(page.headers.get('Cache-Control')).toBe('no-store');
 });
 
@@ -253,14 +254,14 @@ describe('a new invite', () => {
   });
 
   it('a refresh that sends the form again makes no second account', async () => {
-    await post(path, form);
+    const token = await tokenIn((await post(path, form)).html);
     const before = await ourUsers();
-    const token = await newToken();
     const again = await post(path, form);
     expect(alertIn(again)).toBe('An account with that email already exists.');
     expect(again.html).not.toContain(token);
     expect(await ourUsers()).toEqual(before);
-    expect(await newToken()).toBe(token);
+    expect(await checkLink(token)).not.toBeNull();
+    expect(await ourLinks()).toHaveLength(1);
   });
 });
 
@@ -274,7 +275,7 @@ describe('Create reset link', () => {
     for (const user of [INVITED, DEACTIVATED]) {
       expect((await get(manage(user))).html).not.toContain(button);
     }
-    expect((await post(manage(ADMIN), reset)).html).toContain(await newToken());
+    expect(await tokenIn((await post(manage(ADMIN), reset)).html)).toBeTruthy();
   });
 
   it('says who was emailed, even if the account cannot be read again', async () => {
@@ -330,7 +331,7 @@ describe("the employer page's account card", () => {
     await addAccounts({ email: A }, { email: B, deactivated: true });
     expect((await get(employerPage)).html).toContain(`Invited <strong>${A}</strong>`);
     const page = await post(employerPage, { intent: 'resend' });
-    expect(await checkLink(await newToken())).toMatchObject({ email: A });
+    expect(await checkLink(await tokenIn(page.html))).toMatchObject({ email: A });
     expect(card(page)).toContain(`Invited <strong>${A}</strong>`);
     expect(card(page)).toContain(`Send this link to ${A} yourself.`);
     expect(page.html).not.toContain(B);
@@ -413,8 +414,7 @@ describe("the employer page's account card", () => {
       const [a, b] = await addAccounts({ email: A, verified: true }, { email: B, verified: true });
       const theirs = await signInAsEmployer({ id: b!, email: B });
       const colleagues = await signInAsEmployer({ id: a!, email: A });
-      await post(manage({ id: b! }), { intent: 'reset-link' });
-      const token = await newToken();
+      const token = await tokenIn((await post(manage({ id: b! }), { intent: 'reset-link' })).html);
       const opens = (as: string) => visit('/employer', undefined, { cookie: as });
       expect((await opens(theirs)).status).toBe(200);
 
