@@ -23,7 +23,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { data, Link, redirect, useActionData, useLoaderData, useSearchParams } from 'react-router';
 import type { Route } from './+types/employer.exit-survey';
 import { getAuthContext } from '~/lib/auth.server';
-import { db, type Tx } from '~/lib/db.server';
+import { db } from '~/lib/db.server';
 import {
   getCohortOrNull,
   getEmployerOrNull,
@@ -130,28 +130,29 @@ export async function action({ request }: Route.ActionArgs) {
 
   const saved = { answers: answers as Record<string, unknown>, submittedBy: auth.userId };
   try {
-    const save = async (tx: Tx) => {
-      const updated = await tx
-        .update(assessmentSubmissions)
-        .set(saved)
-        .where(
-          and(
-            eq(assessmentSubmissions.internId, internId),
-            eq(assessmentSubmissions.type, 'exit-employer-survey'),
-            isNull(assessmentSubmissions.deletedAt),
-          ),
-        )
-        .returning({ id: assessmentSubmissions.id });
-      // None means there is no survey yet. If RLS hid one, it refuses this insert too.
-      if (updated.length > 0) return;
-      requireWritten(
-        await tx
-          .insert(assessmentSubmissions)
-          .values({ internId, type: 'exit-employer-survey', ...saved })
-          .returning({ id: assessmentSubmissions.id }),
-      );
-    };
-    await savingExitSurvey(() => withUserDb(auth, save));
+    await savingExitSurvey(() =>
+      withUserDb(auth, async (tx) => {
+        const updated = await tx
+          .update(assessmentSubmissions)
+          .set(saved)
+          .where(
+            and(
+              eq(assessmentSubmissions.internId, internId),
+              eq(assessmentSubmissions.type, 'exit-employer-survey'),
+              isNull(assessmentSubmissions.deletedAt),
+            ),
+          )
+          .returning({ id: assessmentSubmissions.id });
+        // None means there is no survey yet. If RLS hid one, it refuses this insert too.
+        if (updated.length > 0) return;
+        requireWritten(
+          await tx
+            .insert(assessmentSubmissions)
+            .values({ internId, type: 'exit-employer-survey', ...saved })
+            .returning({ id: assessmentSubmissions.id }),
+        );
+      }),
+    );
   } catch (err) {
     const { status, message } = writeFailure('saving an exit survey', err);
     return data({ errors: { __form: message } }, { status, headers });
