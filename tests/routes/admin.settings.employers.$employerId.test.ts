@@ -8,7 +8,7 @@ describe('admin.settings.employers.$employerId._index', () => {
 
   it('throws 404 when employer not found', async () => {
     vi.spyOn(guard, 'requireAdmin').mockResolvedValue({
-      auth: { role: 'admin', employerId: null },
+      auth: { userId: 'u1', email: 'admin@example.com', role: 'admin', employerId: null },
       headers: new Headers(),
     });
     vi.spyOn(queries, 'getEmployerOrNull').mockResolvedValue(null);

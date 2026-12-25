@@ -4,17 +4,13 @@
 // two routes rebuilt in Phase E1: /admin and /admin/settings/employers.
 // Mirrors the structure of visual-audit-screenshots.ts but scoped down.
 
-import { config } from 'dotenv';
-config({ path: '.env.local' });
-config({ path: '.env.test', override: false });
-
 import { chromium, type Browser, type BrowserContext } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { APP_URL, withServer } from '../tests/e2e/server';
 
 const PROTOTYPE_DIR = 'C:/Projects/impact-prototype/Prototypes/PROTOTYPE';
-const PROD_BASE = process.env.AUDIT_BASE_URL ?? 'http://localhost:5173';
 const OUT_DIR = 'docs/superpowers/visual-fidelity-screenshots/2026-05-18-sp7-e1';
 const VIEWPORT = { width: 1440, height: 900 } as const;
 
@@ -35,7 +31,7 @@ const PAIRS: Pair[] = [
 async function login(context: BrowserContext): Promise<void> {
   const page = await context.newPage();
   await page.setViewportSize(VIEWPORT);
-  await page.goto(`${PROD_BASE}/login`, { waitUntil: 'networkidle' });
+  await page.goto(`${APP_URL}/login`, { waitUntil: 'networkidle' });
   await page.fill('input[name=email]', ADMIN_EMAIL);
   await page.fill('input[name=password]', ADMIN_PASSWORD);
   await Promise.all([page.waitForURL(/\/admin(\/.*)?$/), page.click('button[type=submit]')]);
@@ -71,7 +67,7 @@ async function main(): Promise<void> {
     await capture(publicCtx, proto, path.join(OUT_DIR, `${pair.slug}__a-prototype.png`));
     await capture(
       adminCtx,
-      `${PROD_BASE}${pair.prodPath}`,
+      `${APP_URL}${pair.prodPath}`,
       path.join(OUT_DIR, `${pair.slug}__b-production.png`),
     );
   }
@@ -80,7 +76,7 @@ async function main(): Promise<void> {
   console.log(`\nDone. Captured ${PAIRS.length * 2} screenshots in ${OUT_DIR}/`);
 }
 
-main().catch((e) => {
+withServer(main).catch((e) => {
   console.error(e);
   process.exit(1);
 });

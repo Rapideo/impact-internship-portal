@@ -7,6 +7,7 @@ import {
   formatInternCode,
   yearForInternCode,
 } from './intern-code';
+import { pgError } from './pg-error';
 
 /** Collisions are rare (≈11% chance of even one redraw across a 50-intern year);
  *  the cap exists so a broken draw fails loudly instead of looping. */
@@ -43,10 +44,8 @@ function drawInternNumber(): number {
 
 /** PG 23505 on the intern_code index specifically — anything else propagates. */
 function isInternCodeCollision(err: unknown): boolean {
-  const e = err as { code?: string; constraint_name?: string; constraint?: string } | null;
-  if (!e || e.code !== '23505') return false;
-  const constraint = e.constraint_name ?? e.constraint ?? '';
-  return constraint.includes('intern_code');
+  const e = pgError(err);
+  return e?.code === '23505' && e.constraint.includes('intern_code');
 }
 
 /**

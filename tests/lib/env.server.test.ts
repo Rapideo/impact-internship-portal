@@ -23,7 +23,7 @@ describe('env.server lazy evaluation', () => {
 
   it('does not throw on module import when required vars are missing', async () => {
     delete process.env.DATABASE_POOL_URL;
-    delete process.env.SUPABASE_URL;
+    delete process.env.BETTER_AUTH_SECRET;
     const mod = await import('~/lib/env.server');
     expect(mod.env).toBeDefined();
   });
@@ -50,5 +50,15 @@ describe('env.server lazy evaluation', () => {
     process.env.DATABASE_SERVICE_URL = 'postgresql://service';
     const { env } = await import('~/lib/env.server');
     expect(env.DATABASE_SERVICE_URL).toBe('postgresql://service');
+  });
+
+  it('requires BETTER_AUTH_SECRET but not the email settings', async () => {
+    delete process.env.BETTER_AUTH_SECRET;
+    delete process.env.RESEND_API_KEY;
+    delete process.env.RESEND_FROM;
+    const { env } = await import('~/lib/env.server');
+    expect(() => env.BETTER_AUTH_SECRET).toThrow(/BETTER_AUTH_SECRET/);
+    expect(env.RESEND_API_KEY).toBeUndefined();
+    expect(env.RESEND_FROM).toBeUndefined();
   });
 });

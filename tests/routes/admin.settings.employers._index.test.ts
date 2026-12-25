@@ -8,7 +8,7 @@ describe('admin.settings.employers._index loader', () => {
 
   it('returns employer rows with cohort counts', async () => {
     vi.spyOn(guard, 'requireAdmin').mockResolvedValue({
-      auth: { role: 'admin', employerId: null },
+      auth: { userId: 'u1', email: 'admin@example.com', role: 'admin', employerId: null },
       headers: new Headers(),
     });
     vi.spyOn(queries, 'listEmployersWithCohortCount').mockResolvedValue([

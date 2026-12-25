@@ -1,30 +1,11 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
-  clientIp,
   isThrottled,
   reserveAttempt,
   releaseAttempt,
   THROTTLE_MAX_FAILURES,
   THROTTLE_DB_TIMEOUT_MS,
 } from '~/lib/identity-throttle.server';
-
-function req(headers: Record<string, string>) {
-  return new Request('https://x.test/intern/assessments', { headers });
-}
-
-describe('clientIp', () => {
-  it('prefers the Netlify header', () => {
-    expect(
-      clientIp(req({ 'x-nf-client-connection-ip': '198.51.100.7', 'x-forwarded-for': '10.0.0.1' })),
-    ).toBe('198.51.100.7');
-  });
-  it('falls back to the first x-forwarded-for hop', () => {
-    expect(clientIp(req({ 'x-forwarded-for': '203.0.113.9, 10.0.0.2' }))).toBe('203.0.113.9');
-  });
-  it('returns "unknown" when neither header is present', () => {
-    expect(clientIp(req({}))).toBe('unknown');
-  });
-});
 
 /** Fake service client exposing only the chains the module uses. */
 function fakeDb(count: number | Error) {

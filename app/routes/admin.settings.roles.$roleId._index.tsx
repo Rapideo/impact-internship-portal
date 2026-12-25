@@ -12,6 +12,7 @@ import { useEffect, useState } from 'react';
 import type { Route } from './+types/admin.settings.roles.$roleId._index';
 import { requireAdmin } from '~/lib/admin-guard.server';
 import { db } from '~/lib/db.server';
+import { pgError } from '~/lib/pg-error';
 import { getRoleOrNull, getEmployerOrNull, listCohortsUsingRole } from '~/lib/admin-queries.server';
 import { roles as rolesTbl } from '../../db/schema';
 import { eq } from 'drizzle-orm';
@@ -32,7 +33,7 @@ export const meta: Route.MetaFunction = ({ data: loaderData }) => [
 export async function loader({ request, params }: Route.LoaderArgs) {
   const { headers } = await requireAdmin(request);
   const role = await getRoleOrNull(db, params.roleId!);
-  if (!role) throw new Response('Not Found', { status: 404 });
+  if (!role) throw new Response('Not Found', { status: 404, headers });
   const [employer, cohorts] = await Promise.all([
     getEmployerOrNull(db, role.employerId),
     listCohortsUsingRole(db, role.id),
@@ -48,15 +49,11 @@ export async function action({ request, params }: Route.ActionArgs) {
     try {
       await db.delete(rolesTbl).where(eq(rolesTbl.id, params.roleId!));
     } catch (err: unknown) {
-      // cohorts.role_id and interns.role_id use ON DELETE RESTRICT
-      // (migration 0002_role_fk_restrict.sql). If any rows still reference
-      // this role the DB raises 23503; surface a friendly message instead
-      // of a 500.
-      const code =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code?: unknown }).code)
-          : '';
-      if (code === '23503') {
+      // cohorts.role_id and interns.role_id use ON DELETE RESTRICT. While any row
+      // still references this role the database refuses (23001 on Postgres 18,
+      // 23503 before it); show a friendly message instead of a 500.
+      const code = pgError(err)?.code;
+      if (code === '23503' || code === '23001') {
         return data(
           {
             deleteError:

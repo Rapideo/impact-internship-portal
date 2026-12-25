@@ -8,7 +8,8 @@ import { getAuthContext, type AuthContext } from './auth.server';
  *
  * The returned `headers` object is the one passed to getAuthContext —
  * the loader/action must include it in any Response/redirect it
- * eventually returns so that refreshed Supabase cookies are sent.
+ * eventually returns, or the browser misses the new cookie when
+ * the session is extended.
  */
 export async function requireAdmin(
   request: Request,

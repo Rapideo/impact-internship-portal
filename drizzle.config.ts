@@ -1,20 +1,26 @@
 import { config } from 'dotenv';
 import { defineConfig } from 'drizzle-kit';
+import { assertTarget, KNOWN_TARGETS } from './db/environments';
 
 // Load .env.local first (project convention — gitignored, holds real values),
 // then fall back to .env. This matches how the React Router runtime loads env.
 config({ path: '.env.local' });
 config();
 
-if (!process.env.DATABASE_URL) {
-  throw new Error('DATABASE_URL is required for drizzle-kit');
+function databaseUrl(): string {
+  const url = process.env.DATABASE_URL;
+  assertTarget(url, KNOWN_TARGETS);
+  return url;
 }
+
+// `generate` only compares files, so it needs no database and is not given one.
+const offline = process.argv[2] === 'generate';
 
 export default defineConfig({
   schema: './db/schema.ts',
   out: './db/migrations',
   dialect: 'postgresql',
-  dbCredentials: { url: process.env.DATABASE_URL },
+  ...(offline ? {} : { dbCredentials: { url: databaseUrl() } }),
   verbose: true,
   strict: true,
 });

@@ -30,7 +30,7 @@ export const meta: Route.MetaFunction = () => [{ title: 'Edit Employer — Setti
 export async function loader({ request, params }: Route.LoaderArgs) {
   const { headers } = await requireAdmin(request);
   const employer = await getEmployerOrNull(db, params.employerId!);
-  if (!employer) throw new Response('Not Found', { status: 404 });
+  if (!employer) throw new Response('Not Found', { status: 404, headers });
   return data({ employer }, { headers });
 }
 

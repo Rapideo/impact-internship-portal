@@ -18,9 +18,14 @@ import {
   listCohortsForEmployer,
   listRolesForEmployerWithCohortCount,
 } from '~/lib/admin-queries.server';
-import { employerAccountStatus } from '~/lib/invites.server';
-import { getSupabaseAdmin } from '~/lib/supabase-admin.server';
-import { employers, profiles } from '../../db/schema';
+import type { OneTimeLink } from '~/lib/account-links.server';
+import {
+  employerAccount,
+  inviteEmployerUser,
+  resendEmployerInvite,
+  revokeEmployerAccess,
+} from '~/lib/invites.server';
+import { employers } from '../../db/schema';
 import { PageHead } from '~/components/PageHead';
 import { MetaStrip } from '~/components/MetaStrip';
 import { SettingsShell } from '~/components/SettingsShell';
@@ -39,31 +44,14 @@ export const meta: Route.MetaFunction = ({ data: loaderData }) => [
 export async function loader({ request, params }: Route.LoaderArgs) {
   const { headers } = await requireAdmin(request);
   const employer = await getEmployerOrNull(db, params.employerId);
-  if (!employer) throw new Response('Not Found', { status: 404 });
-  const [cohorts, roles, accountStatus] = await Promise.all([
+  if (!employer) throw new Response('Not Found', { status: 404, headers });
+  const [cohorts, roles, account] = await Promise.all([
     listCohortsForEmployer(db, employer.id),
     listRolesForEmployerWithCohortCount(db, employer.id),
-    employerAccountStatus(employer.id),
+    employerAccount(employer.id),
   ]);
 
-  // Resolve the auth.users email for the linked employer account when
-  // one exists. TODO(sp5-future): `listUsers()` fetches every user in
-  // the project; once we have >1k employers this should switch to a
-  // paginated lookup or a denormalised email column on profiles.
-  let accountEmail: string | null = null;
-  if (accountStatus !== 'none') {
-    const profileRows = await db
-      .select({ userId: profiles.userId })
-      .from(profiles)
-      .where(eq(profiles.employerId, employer.id))
-      .limit(1);
-    if (profileRows.length > 0) {
-      const { data: userList } = await getSupabaseAdmin().auth.admin.listUsers();
-      accountEmail = userList.users.find((u) => u.id === profileRows[0]!.userId)?.email ?? null;
-    }
-  }
-
-  return data({ employer, cohorts, roles, accountStatus, accountEmail }, { headers });
+  return data({ employer, cohorts, roles, account }, { headers });
 }
 
 export async function action({ request, params }: Route.ActionArgs) {
@@ -73,12 +61,38 @@ export async function action({ request, params }: Route.ActionArgs) {
     await db.delete(employers).where(eq(employers.id, params.employerId));
     throw redirect('/admin/settings/employers?deleted=1', { headers });
   }
-  return data({}, { headers });
+
+  // The account card.
+  const { employerId } = params;
+  const intent = String(fd.get('intent') ?? '');
+  const done = (flag: string) =>
+    redirect(`/admin/settings/employers/${employerId}?account=${flag}`, { headers });
+  try {
+    if (intent === 'invite') {
+      const email = String(fd.get('email') ?? '').trim();
+      if (!email) return data({ error: 'Email is required.' }, { headers });
+      const invite = await inviteEmployerUser({ employerId, email });
+      return invite.delivered === 'link' ? data({ link: invite }, { headers }) : done('invited');
+    }
+    if (intent === 'resend') {
+      const invite = await resendEmployerInvite({ employerId });
+      return invite.delivered === 'link' ? data({ link: invite }, { headers }) : done('resent');
+    }
+    if (intent === 'revoke') {
+      const shownStatus = String(fd.get('shownStatus') ?? '');
+      const accountId = String(fd.get('accountId') ?? '');
+      await revokeEmployerAccess({ employerId, accountId, shownStatus });
+      return done(shownStatus === 'pending' ? 'cancelled' : 'revoked');
+    }
+    return data({ error: `Unknown action: ${intent}` }, { headers });
+  } catch (err) {
+    return data({ error: err instanceof Error ? err.message : 'Unexpected error' }, { headers });
+  }
 }
 
 export default function EmployerDetail() {
-  const { employer, cohorts, roles, accountStatus, accountEmail } = useLoaderData<typeof loader>();
-  const actionData = useActionData<{ error?: string }>();
+  const { employer, cohorts, roles, account } = useLoaderData<typeof loader>();
+  const actionData = useActionData<{ error?: string; link?: OneTimeLink }>();
   const navigate = useNavigate();
   const toast = useToast();
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -90,9 +104,11 @@ export default function EmployerDetail() {
       ? 'Invite sent.'
       : accountFlag === 'resent'
         ? 'Invite re-sent.'
-        : accountFlag === 'revoked'
-          ? 'Access revoked.'
-          : null;
+        : accountFlag === 'cancelled'
+          ? 'Invite cancelled.'
+          : accountFlag === 'revoked'
+            ? 'Access revoked.'
+            : null;
 
   useEffect(() => {
     if (search.get('created') === '1')
@@ -250,10 +266,12 @@ export default function EmployerDetail() {
         <EmployerAccountCard
           employerId={employer.id}
           contactEmail={employer.contactEmail}
-          status={accountStatus}
-          accountEmail={accountEmail}
+          status={account.status}
+          accountId={account.userId}
+          accountEmail={account.email}
           error={actionData?.error ?? null}
           success={accountSuccess}
+          link={actionData?.link}
         />
 
         <Form method="post" id="delete-form">

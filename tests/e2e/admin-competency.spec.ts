@@ -20,14 +20,8 @@
 // leave dirty state for the next run.
 
 import { test, expect } from '@playwright/test';
-import postgres from 'postgres';
-import { config } from 'dotenv';
+import { signInAsAdmin, withDatabase, open } from './support';
 
-config({ path: '.env.local' });
-config();
-
-const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? 'admin@example.com';
-const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? 'DevPassword123!';
 const TEST_INTERN_CODE = 'IMP-26-4001'; // T. Test1 — db/seed-data/interns.ts
 const TEST_INTERN_ID = '44444444-4444-4444-4444-444444444404';
 
@@ -48,47 +42,20 @@ const RUBRIC_ROW_IDS = [
   'cc-northside-hipaa',
 ];
 
-async function cleanupSubmissions(): Promise<void> {
-  const sql = postgres(process.env.DATABASE_URL!, { max: 1, prepare: false });
-  try {
-    await sql`
+const cleanupSubmissions = () =>
+  withDatabase(
+    (sql) => sql`
       DELETE FROM public.assessment_submissions
-      WHERE intern_id = ${TEST_INTERN_ID} AND type = 'competency'
-    `;
-  } finally {
-    await sql.end();
-  }
-}
+      WHERE intern_id = ${TEST_INTERN_ID} AND type = 'competency'`,
+  );
 
 // Single test in this file today, but enforce serial mode so it doesn't
 // race with admin-exit-employer-survey.spec.ts or admin-question-editor.spec.ts
 // when those spec runs land on the same admin session at the same time.
 test.describe.configure({ mode: 'serial' });
 
-// SP7 Phase H known flake: the SubmitConfirmModal that gates the Save action
-// renders inside the <Form> wrapper and sometimes auto-closes before
-// Playwright's strict-mode click finishes on the "Save" confirm button —
-// resulting in `getByRole('button', { name: /^Save$/ })` timing out on a
-// modal that briefly mounted, was asserted visible, then unmounted before
-// click. Reproducible on Windows / Chromium / dev server only. The
-// underlying form submission path is exercised by:
-//   * tests/rls/assessment-submissions.test.ts (RLS scope on admin writes)
-//   * the SP7 Phase F manual walk (Gate G6 sign-off PR #98)
-// so this Playwright spec is best-effort coverage. Track in BACKLOG.md
-// under "Post-SP7 polish — flaky e2e specs" for a follow-up that swaps the
-// React modal pattern for a direct `formRef.current?.requestSubmit()` call
-// (no modal indirection).
-
 test.beforeEach(cleanupSubmissions);
 test.afterAll(cleanupSubmissions);
-
-async function signInAsAdmin(page: import('@playwright/test').Page) {
-  await page.goto('/login');
-  await page.getByLabel(/email/i).fill(ADMIN_EMAIL);
-  await page.getByLabel(/password/i).fill(ADMIN_PASSWORD);
-  await page.getByRole('button', { name: /sign in/i }).click();
-  await expect(page).toHaveURL(/\/admin$/);
-}
 
 /**
  * Click the "Ready" pill for a given rubric row id. The renderer wraps each
@@ -112,7 +79,7 @@ test('admin can run the picker, submit a competency, then edit a rating', async 
   await signInAsAdmin(page);
 
   // --- Open the competency picker --------------------------------------
-  await page.goto('/admin/assessments');
+  await open(page, '/admin/assessments');
   // SP7 Phase F — H1 is now "START AN ASSESSMENT." Match the trailing word.
   await expect(page.getByRole('heading', { level: 1 })).toContainText(/assessment/i);
   // SP7 Phase F — button label dropped "Assessment" suffix (now just

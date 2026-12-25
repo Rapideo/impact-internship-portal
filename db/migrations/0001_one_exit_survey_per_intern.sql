@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "submissions_one_exit_survey_per_intern" ON "assessment_submissions" USING btree ("intern_id") WHERE type = 'exit-employer-survey' AND deleted_at IS NULL;

@@ -3,35 +3,20 @@ import { describe, it, expect } from 'vitest';
 import {
   deriveAccountStatus,
   validateRoleEmployer,
-  mergeAccounts,
   guardLockout,
   guardDelete,
   type AccountRow,
 } from '../../app/lib/users.server';
 
-const NOW = new Date('2026-06-08T00:00:00Z');
-
 describe('deriveAccountStatus', () => {
-  it('deactivated when banned_until is in the future', () => {
-    expect(
-      deriveAccountStatus(
-        { banned_until: '2999-01-01T00:00:00Z', email_confirmed_at: '2026-01-01T00:00:00Z' },
-        NOW,
-      ),
-    ).toBe('deactivated');
+  it('is deactivated whether or not the account was confirmed', () => {
+    for (const emailVerified of [true, false]) {
+      expect(deriveAccountStatus({ deactivatedAt: new Date(), emailVerified })).toBe('deactivated');
+    }
   });
-  it('invited when email not confirmed', () => {
-    expect(deriveAccountStatus({ banned_until: null, email_confirmed_at: null }, NOW)).toBe(
-      'invited',
-    );
-  });
-  it('active otherwise (and ignores a past ban)', () => {
-    expect(
-      deriveAccountStatus(
-        { banned_until: '2000-01-01T00:00:00Z', email_confirmed_at: '2026-01-01T00:00:00Z' },
-        NOW,
-      ),
-    ).toBe('active');
+  it('is invited until confirmed, then active', () => {
+    expect(deriveAccountStatus({ deactivatedAt: null, emailVerified: false })).toBe('invited');
+    expect(deriveAccountStatus({ deactivatedAt: null, emailVerified: true })).toBe('active');
   });
 });
 
@@ -45,45 +30,6 @@ describe('validateRoleEmployer', () => {
   it('accepts valid pairings', () => {
     expect(validateRoleEmployer('admin', null)).toBeNull();
     expect(validateRoleEmployer('employer', 'emp-1')).toBeNull();
-  });
-});
-
-describe('mergeAccounts', () => {
-  it('joins profile rows to auth users and derives status', () => {
-    const rows = mergeAccounts(
-      [
-        { userId: 'u1', role: 'admin', employerId: null, employerName: null },
-        { userId: 'u2', role: 'employer', employerId: 'e1', employerName: 'Riverbend' },
-      ],
-      [
-        {
-          id: 'u1',
-          email: 'a@x.org',
-          banned_until: null,
-          email_confirmed_at: '2026-01-01T00:00:00Z',
-        },
-        { id: 'u2', email: 'b@x.org', banned_until: null, email_confirmed_at: null },
-      ],
-      NOW,
-    );
-    expect(rows).toEqual([
-      {
-        userId: 'u1',
-        email: 'a@x.org',
-        role: 'admin',
-        employerId: null,
-        employerName: null,
-        status: 'active',
-      },
-      {
-        userId: 'u2',
-        email: 'b@x.org',
-        role: 'employer',
-        employerId: 'e1',
-        employerName: 'Riverbend',
-        status: 'invited',
-      },
-    ]);
   });
 });
 

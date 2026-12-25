@@ -1,16 +1,18 @@
 // Forgot password — SP7 Phase D1 rebuild against Prototypes/PROTOTYPE/login.html
-// (the Recover Password modal). Loader + action unchanged; default-export
-// body now wraps the AuthShell in <PublicNav>/<PublicFooter> so the dark
-// brand shell surrounds the recovery card. Copy mirrors the prototype's
-// RECOVER PASSWORD modal ("Send a recovery link.").
+// (the Recover Password modal). Copy mirrors the prototype's RECOVER PASSWORD
+// modal ("Send a recovery link."). Without email there is no form, only who to ask.
 
-import { Form, Link, data, useActionData, useNavigation } from 'react-router';
+import { waitUntil } from '@vercel/functions';
+import { Form, Link, useActionData, useLoaderData, useNavigation } from 'react-router';
 import type { Route } from './+types/_public.auth.forgot';
 import { AuthShell } from '~/components/auth/AuthShell';
 import { PublicNav } from '~/components/nav/PublicNav';
 import { PublicFooter } from '~/components/nav/PublicFooter';
-import { createSupabaseServerClient } from '~/lib/auth.server';
-import { env } from '~/lib/env.server';
+import { normaliseEmail } from '~/lib/auth.server';
+import { clientIp } from '~/lib/client-ip.server';
+import { emailConfigured } from '~/lib/email.server';
+import { LOGIN_LIMIT_MESSAGE, reserveLoginAttempt } from '~/lib/login-throttle.server';
+import { emailResetLink } from '~/lib/users.server';
 
 const NAV_LINKS = [
   { to: '/', label: 'Back to home' },
@@ -30,29 +32,33 @@ export const meta: Route.MetaFunction = () => [
   },
 ];
 
+export const loader = () => ({ canEmail: emailConfigured() });
+
+/** Everything up to the reply is the same whether or not the email has an account. */
 export async function action({ request }: Route.ActionArgs) {
-  const headers = new Headers();
+  if (!emailConfigured()) return { sent: false }; // the page has no form then
   const formData = await request.formData();
-  const email = String(formData.get('email') ?? '').trim();
+  const email = normaliseEmail(String(formData.get('email') ?? ''));
   if (!email) {
     return { error: 'Email is required.' };
   }
 
-  const supabase = createSupabaseServerClient(request, headers);
-  // Always return success — Supabase intentionally does not reveal whether
-  // the email maps to an account, and we preserve that.
-  await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: `${env.APP_URL}/auth/callback?next=/auth/reset`,
-  });
-  // MUST return `headers`. @supabase/ssr runs the PKCE flow, so the call above
-  // writes the code verifier through the cookie adapter into `headers`. Return
-  // a bare object and that Set-Cookie is dropped, the browser never stores the
-  // verifier, and exchangeCodeForSession() in /auth/callback fails — which
-  // presents as the reset link silently bouncing to /login.
-  return data({ sent: true }, { headers });
+  // Every request counts, so nothing is released. Keys of their own, or asking for links
+  // would lock someone out of signing in.
+  const { limited } = await reserveLoginAttempt([
+    `forgot-ip:${clientIp(request)}`,
+    `forgot-email:${email}`,
+  ]);
+  if (limited) return { error: LOGIN_LIMIT_MESSAGE };
+
+  // Not awaited: looking up the account and emailing it takes longer than finding none.
+  // waitUntil keeps a Vercel function running until it is done, and does nothing elsewhere.
+  waitUntil(emailResetLink(email));
+  return { sent: true };
 }
 
 export default function ForgotPasswordPage() {
+  const { canEmail } = useLoaderData<typeof loader>();
   const actionData = useActionData<typeof action>();
   // The two branches return different shapes, so narrow rather than reaching
   // for a property that only exists on one of them.
@@ -60,6 +66,24 @@ export default function ForgotPasswordPage() {
   const sent = Boolean(actionData && 'sent' in actionData && actionData.sent);
   const navigation = useNavigation();
   const isSubmitting = navigation.state === 'submitting';
+
+  if (!canEmail) {
+    return (
+      <>
+        <PublicNav links={NAV_LINKS} />
+        <AuthShell
+          microLabel="RECOVER PASSWORD / 2026"
+          title="Contact your administrator."
+          sub="Password resets are handled by your program administrator. Contact them and they’ll send you a link to set a new password."
+        >
+          <p className="auth__secondary">
+            <Link to="/login">Back to sign in &rarr;</Link>
+          </p>
+        </AuthShell>
+        <PublicFooter links={FOOTER_LINKS} />
+      </>
+    );
+  }
 
   if (sent) {
     return (

@@ -1,6 +1,8 @@
 import { and, eq, gt, lt, sql } from 'drizzle-orm';
 import { identityAttempts } from '../../db/schema';
 import { dbService as defaultDbService, type DBService } from './db.service.server';
+import { safeError } from './safe-error';
+import { withTimeout } from './with-timeout';
 
 /**
  * Per-IP throttle on failed Intern-ID confirmations at the public chooser
@@ -30,39 +32,10 @@ const RETENTION_HOURS = 24;
 /** A sick throttle path must never take sign-in down: any DB step slower than this fails OPEN (spec §7). */
 export const THROTTLE_DB_TIMEOUT_MS = 4_000;
 
-class ThrottleTimeoutError extends Error {
-  constructor(label: string, ms: number) {
-    super(`[identity-throttle] ${label} exceeded ${ms}ms`);
-    this.name = 'ThrottleTimeoutError';
-  }
-}
-
-async function withTimeout<T>(label: string, ms: number, work: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      work,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new ThrottleTimeoutError(label, ms)), ms);
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
 interface Opts {
   db?: DBService;
   now?: Date;
   timeoutMs?: number;
-}
-
-/** Netlify's trusted header first; a spoofed x-forwarded-for cannot override it in prod. */
-export function clientIp(request: Request): string {
-  const nf = request.headers.get('x-nf-client-connection-ip')?.trim();
-  if (nf) return nf;
-  const first = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-  return first || 'unknown';
 }
 
 export async function isThrottled(ip: string, opts: Opts = {}): Promise<boolean> {
@@ -89,7 +62,7 @@ export async function isThrottled(ip: string, opts: Opts = {}): Promise<boolean>
     console.error(
       '[identity-throttle] isThrottled failed after %dms; failing open',
       Date.now() - started,
-      err,
+      safeError(err),
     );
     return false;
   }
@@ -140,7 +113,7 @@ export async function reserveAttempt(ip: string, opts: Opts = {}): Promise<Reser
     console.error(
       '[identity-throttle] reserveAttempt failed after %dms; failing open',
       Date.now() - started,
-      err,
+      safeError(err),
     );
     return null;
   }
@@ -164,7 +137,7 @@ export async function releaseAttempt(id: string, opts: Opts = {}): Promise<void>
     console.error(
       '[identity-throttle] releaseAttempt failed after %dms; failing open',
       Date.now() - started,
-      err,
+      safeError(err),
     );
   }
 }

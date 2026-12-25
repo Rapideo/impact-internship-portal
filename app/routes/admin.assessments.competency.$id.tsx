@@ -15,7 +15,7 @@ import { data, Form, Link, redirect, useLoaderData, useSearchParams } from 'reac
 import type { Route } from './+types/admin.assessments.competency.$id';
 import { requireAdmin } from '~/lib/admin-guard.server';
 import { db } from '~/lib/db.server';
-import { assessmentSubmissions } from '../../db/schema';
+import { assessmentSubmissions, authUsers } from '../../db/schema';
 import {
   getCohortOrNull,
   getEmployerOrNull,
@@ -26,7 +26,6 @@ import {
 import { getSubmission } from '~/lib/assessment-submissions.server';
 import { stitchedCompetencyQuestions } from '~/lib/question-engine.server';
 import type { SerializedAnswers } from '~/lib/question-types';
-import { getSupabaseAdmin } from '~/lib/supabase-admin.server';
 import { CompetencyAssessmentForm } from '~/components/forms/CompetencyAssessmentForm';
 import { InternCode } from '~/components/InternCode';
 import { PageHead } from '~/components/PageHead';
@@ -38,30 +37,14 @@ import { formatDate, phaseDisplayLabel } from '~/lib/format';
 
 export const meta: Route.MetaFunction = () => [{ title: 'Competency Assessment · Equus Admin' }];
 
-/**
- * Resolve the admin reviewer email for a competency submission.
- *
- * Per the SP7 Phase F audit, the prototype's competency detail surfaces a
- * "Reviewed By" cell on the meta-strip. We look this up via the Supabase
- * admin client because the auth.users table is not exposed through
- * Drizzle and the JWT only carries the *current* admin's claims.
- *
- * Returns a short "K. Meyer"-style display string when the auth.users row
- * has a usable email, otherwise "—". Failures are swallowed so a missing
- * user record never breaks the page render.
- */
+/** Who submitted it, as the part of their email before the `@`. "—" if nobody is recorded. */
 async function resolveReviewerLabel(submittedBy: string | null): Promise<string> {
   if (!submittedBy) return '—';
-  try {
-    const supabase = getSupabaseAdmin();
-    const { data: user, error } = await supabase.auth.admin.getUserById(submittedBy);
-    if (error || !user?.user?.email) return '—';
-    const email = user.user.email;
-    const local = email.split('@')[0] ?? email;
-    return local;
-  } catch {
-    return '—';
-  }
+  const [user] = await db
+    .select({ email: authUsers.email })
+    .from(authUsers)
+    .where(eq(authUsers.id, submittedBy));
+  return user?.email.split('@')[0] ?? '—';
 }
 
 export async function loader({ request, params }: Route.LoaderArgs) {
@@ -81,7 +64,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 
   const stitched = await stitchedCompetencyQuestions(submission.internId);
   const phaseRows = await listPhasesForCohort(db, intern.cohortId);
-  const reviewedBy = await resolveReviewerLabel(submission.submittedBy ?? null);
+  const reviewedBy = await resolveReviewerLabel(submission.submittedBy);
 
   return data(
     {

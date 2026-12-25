@@ -1,12 +1,10 @@
 // Employer scope helpers — shape Drizzle queries that are scoped to a single
 // employerId. Used by the /employer/* routes.
 //
-// IMPORTANT (BYPASSRLS caveat): the imported `db` client is a service-role
-// connection (see app/lib/db.server.ts), so RLS does NOT scope these queries —
-// the route loader is the trust boundary. Loaders pull `employerId` from
-// `getAuthContext` (which the employer.tsx layout has already verified) and
-// pass it in here. Carry-over tasks #76 and #77 will revisit moving these to
-// a true anon role + RLS-scoped connection.
+// IMPORTANT: the imported `db` client bypasses RLS, so only the WHERE clauses
+// here scope these queries, and the route loader is the trust boundary. Loaders
+// take `employerId` from the session through `getAuthContext`, never from input,
+// and pass it in here.
 //
 // `internInEmployerScope` is the defense for write paths: actions must call
 // it before mutating intern-scoped data to ensure the caller actually owns

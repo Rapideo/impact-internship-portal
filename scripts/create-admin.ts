@@ -2,12 +2,9 @@ import { config } from 'dotenv';
 config({ path: '.env.local' });
 config();
 
-import { createClient } from '@supabase/supabase-js';
-import postgres from 'postgres';
-import { drizzle } from 'drizzle-orm/postgres-js';
-import * as schema from '../db/schema';
 import { parseArgs } from 'node:util';
-import { eq } from 'drizzle-orm';
+import { safeError } from '../app/lib/safe-error';
+import { assertTarget, KNOWN_TARGETS } from '../db/environments';
 
 const args = parseArgs({
   options: {
@@ -16,63 +13,29 @@ const args = parseArgs({
   },
 }).values;
 
-if (!args.email || !args.password) {
-  console.error('Usage: npm run admin:create -- --email=<email> --password=<password>');
-  process.exit(1);
-}
-
-const SUPABASE_URL = process.env.SUPABASE_URL;
-const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const DATABASE_URL = process.env.DATABASE_URL;
-
-if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !DATABASE_URL) {
-  console.error('Missing SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, or DATABASE_URL');
-  process.exit(1);
-}
-
 async function main() {
-  const supabase = createClient(SUPABASE_URL!, SUPABASE_SERVICE_ROLE_KEY!);
+  const { email, password } = args;
+  if (!email || !password) {
+    throw new Error('Usage: npm run admin:create -- --email=<email> --password=<password>');
+  }
+  assertTarget(process.env.DATABASE_POOL_URL, KNOWN_TARGETS, 'DATABASE_POOL_URL');
 
-  console.log(`Creating admin account: ${args.email}`);
-  const { data, error } = await supabase.auth.admin.createUser({
-    email: args.email!,
-    password: args.password!,
-    email_confirm: true,
+  // Imported here because it opens the database checked above.
+  const { createAccountWithPassword } = await import('../app/lib/users.server');
+  const { userId } = await createAccountWithPassword({
+    email,
+    password,
+    role: 'admin',
+    employerId: null,
   });
-  if (error) {
-    console.error('Failed to create user:', error.message);
-    process.exit(1);
-  }
-  if (!data.user) {
-    console.error('No user returned');
-    process.exit(1);
-  }
-  const userId = data.user.id;
-  console.log(`User created: ${userId}`);
-
-  const client = postgres(DATABASE_URL!, { max: 1 });
-  const db = drizzle(client, { schema });
-
-  const existing = await db
-    .select()
-    .from(schema.profiles)
-    .where(eq(schema.profiles.userId, userId));
-  if (existing.length === 0) {
-    await db.insert(schema.profiles).values({
-      userId,
-      role: 'admin',
-      employerId: null,
-    });
-    console.log(`Profile row inserted with role=admin.`);
-  } else {
-    console.log(`Profile row already exists; not overwriting.`);
-  }
-
-  await client.end();
-  console.log(`Admin account ready: ${args.email}`);
+  console.log(`Admin account ready: ${email} (${userId})`);
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+main().then(
+  () => process.exit(0), // without waiting for idle connections to close
+  (err: unknown) => {
+    // A database error would print the email and password hash.
+    console.error(safeError(err).message);
+    process.exit(1);
+  },
+);

@@ -51,10 +51,10 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   }
 
   const internId = params.internId;
-  if (!internId) throw new Response('Not found', { status: 404 });
+  if (!internId) throw new Response('Not found', { status: 404, headers });
 
   const inScope = await internInEmployerScope(internId, auth.employerId);
-  if (!inScope) throw new Response('Not found', { status: 404 });
+  if (!inScope) throw new Response('Not found', { status: 404, headers });
 
   const internRows = await db
     .select()
@@ -62,7 +62,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     .where(and(eq(interns.id, internId), isNull(interns.deletedAt)))
     .limit(1);
   const [intern] = internRows;
-  if (!intern) throw new Response('Not found', { status: 404 });
+  if (!intern) throw new Response('Not found', { status: 404, headers });
 
   const cohortRows = await db
     .select()
@@ -139,9 +139,9 @@ const ASSESSMENT_LABELS: Record<string, string> = {
   'participant-feedback': 'Participant Feedback',
 };
 
-function viewHrefFor(s: { id: string; type: string; phase: string | null }): string | null {
+function viewHrefFor(s: { id: string; type: string }, internId: string): string | null {
   if (s.type === 'competency') return `/employer/competency/${s.id}`;
-  if (s.type === 'exit-employer-survey') return `/employer/exit-survey?id=${s.id}`;
+  if (s.type === 'exit-employer-survey') return `/employer/exit-survey?internId=${internId}`;
   // Intern self-submit types: employer-side viewer is admin-only.
   return null;
 }
@@ -289,7 +289,7 @@ export default function EmployerInternRecord() {
                       <EmptyRow colSpan={4} message="No submissions yet." />
                     ) : (
                       submissions.map((s) => {
-                        const href = viewHrefFor(s);
+                        const href = viewHrefFor(s, intern.id);
                         const submitted =
                           s.submittedAt instanceof Date
                             ? s.submittedAt.toLocaleDateString()

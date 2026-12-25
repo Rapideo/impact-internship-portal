@@ -8,7 +8,7 @@ describe('cohort detail loader', () => {
 
   it('throws 404 when cohort not found', async () => {
     vi.spyOn(guard, 'requireAdmin').mockResolvedValue({
-      auth: { role: 'admin', employerId: null },
+      auth: { userId: 'u1', email: 'admin@example.com', role: 'admin', employerId: null },
       headers: new Headers(),
     });
     vi.spyOn(queries, 'getCohortOrNull').mockResolvedValue(null);

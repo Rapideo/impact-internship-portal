@@ -5,12 +5,12 @@
   "type": "module",
   "description": "IMPACT Internship Assessment Portal — production rebuild scaffolding (sub-project 0 baseline).",
   "engines": {
-    "node": ">=22.0.0"
+    "node": "22.x"
   },
   "scripts": {
     "dev": "react-router dev",
     "build": "react-router build",
-    "start": "react-router-serve ./build/server/index.js",
+    "start": "node scripts/start.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",
@@ -26,6 +26,9 @@
     "db:seed:demo": "tsx db/seed-demo.ts",
     "db:seed-prod": "tsx db/seed-prod.ts",
     "db:apply-policies": "tsx db/apply-policies.ts",
+    "db:copy": "tsx scripts/copy-from-supabase.ts",
+    "db:local:start": "tsx scripts/local-db.ts start",
+    "db:local:stop": "tsx scripts/local-db.ts stop",
     "admin:create": "tsx scripts/create-admin.ts",
     "email:logo": "tsx scripts/render-email-logo.ts",
     "prepare": "husky"
@@ -52,6 +55,7 @@
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^22.19.18",
+    "@types/pg": "^8.23.1",
     "@types/react": "^18.3.28",
     "@types/react-dom": "^18.3.7",
     "@vitest/ui": "^3.2.4",
@@ -64,6 +68,7 @@
     "husky": "^9.1.7",
     "jsdom": "^25.0.1",
     "lint-staged": "^17.6.3",
+    "postgres": "^3.4.9",
     "prettier": "^3.10.1",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
@@ -73,18 +78,20 @@
     "vitest": "^3.2.4"
   },
   "dependencies": {
-    "@netlify/vite-plugin-react-router": "^4.0.0",
     "@react-router/node": "^7.18.7",
     "@react-router/serve": "^7.18.7",
     "@sentry/react-router": "^10.75.0",
-    "@supabase/ssr": "^0.12.7",
-    "@supabase/supabase-js": "^2.119.2",
+    "@vercel/functions": "^4.0.7",
+    "@vercel/react-router": "^1.3.12",
+    "bcryptjs": "^3.0.3",
+    "better-auth": "1.7.31",
     "drizzle-orm": "^0.45.4",
     "isbot": "^5.2.4",
-    "postgres": "^3.4.9",
+    "pg": "^8.23.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router": "^7.18.7",
-    "resend": "^4.8.0"
+    "resend": "^4.8.0",
+    "zod": "^4.6.7"
   }
 }

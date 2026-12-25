@@ -2,17 +2,13 @@
 //
 // Lives under tests/rls/ ON PURPOSE (moved 2026-09-14 from tests/lib/): the
 // beforeEach below DELETEs every submission for one seed intern, and the
-// unit project's setup loads `.env.local` — the shared impact-dev cloud
+// unit project's setup then loaded `.env.local` — the shared impact-dev cloud
 // database on a developer machine. From 2026-05-13 to 2026-09-14 this file
 // ran on every `npm test` and erased that intern's real submissions,
 // including the July-2026 tester data behind the "Whitaker" report. Here it
 // only runs under the `rls` project, whose setup file refuses any non-local
-// DATABASE_URL / DATABASE_POOL_URL — i.e. CI on `supabase start`.
+// DATABASE_URL / DATABASE_POOL_URL — i.e. the database `npm run db:local:start` runs.
 // tests/guards/unit-project-no-raw-sql.test.ts keeps it from moving back.
-import { config } from 'dotenv';
-config({ path: '.env.local' });
-config();
-
 import { describe, it, expect, beforeEach } from 'vitest';
 import postgres from 'postgres';
 import {
@@ -22,15 +18,12 @@ import {
   AssessmentAlreadySubmittedError,
 } from '~/lib/assessment-submissions.server';
 
-// Live-DB-gated: skip when DATABASE_POOL_URL is unset or a placeholder.
-const SKIP = !process.env.DATABASE_POOL_URL || process.env.DATABASE_POOL_URL.includes('fake');
-
 // Plan calls this "ESKENAZI_INTERN"; in the actual seed this UUID is A. Whitaker
 // in the Riverbend cohort — the test only cares about the intern_id, not the
 // person, so we keep the label for traceability with the plan.
 const ESKENAZI_INTERN = '44444444-4444-4444-4444-444444444401';
 
-describe.skipIf(SKIP)('assessment-submissions helpers', () => {
+describe('assessment-submissions helpers', () => {
   beforeEach(async () => {
     const sql = postgres(process.env.DATABASE_POOL_URL!, { max: 1, prepare: false });
     try {
@@ -80,6 +73,37 @@ describe.skipIf(SKIP)('assessment-submissions helpers', () => {
     expect(id2).toBe(id1); // same row updated, not a second row
     const row = await getSubmission(id2);
     expect((row?.answers as Record<string, unknown>)['ees-outcome']).toBe('completed');
+  });
+
+  it('several first exit surveys at once become one', async () => {
+    const save = (n: number) =>
+      insertOrUpdateSubmissionAsAdmin({
+        internId: ESKENAZI_INTERN,
+        type: 'exit-employer-survey',
+        answers: { 'ees-outcome': `${n}` },
+        submittedBy: null,
+      });
+    const ids = await Promise.all([1, 2, 3, 4].map(save));
+    expect(new Set(ids).size).toBe(1);
+    expect(await getSubmission(ids[0]!)).toBeTruthy();
+  });
+
+  it('the database refuses a second live exit survey, and allows one after a deleted one', async () => {
+    const sql = postgres(process.env.DATABASE_POOL_URL!, { max: 1, prepare: false });
+    const add = (deleted: Date | null) =>
+      sql`INSERT INTO public.assessment_submissions (intern_id, type, answers, deleted_at)
+          VALUES (${ESKENAZI_INTERN}, 'exit-employer-survey', '{}', ${deleted})`;
+    try {
+      await add(new Date());
+      await add(new Date());
+      await add(null);
+      await expect(add(null)).rejects.toMatchObject({
+        code: '23505',
+        constraint_name: 'submissions_one_exit_survey_per_intern',
+      });
+    } finally {
+      await sql.end();
+    }
   });
 
   it('admin can insert multiple competency submissions per intern per phase', async () => {

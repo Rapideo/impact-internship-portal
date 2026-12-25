@@ -32,7 +32,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   }
 
   const cohortId = params.cohortId;
-  if (!cohortId) throw new Response('Not found', { status: 404 });
+  if (!cohortId) throw new Response('Not found', { status: 404, headers });
 
   const cohortRows = await db
     .select()
@@ -40,7 +40,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     .where(and(eq(cohorts.id, cohortId), eq(cohorts.employerId, auth.employerId)))
     .limit(1);
   const [cohort] = cohortRows;
-  if (!cohort) throw new Response('Not found', { status: 404 });
+  if (!cohort) throw new Response('Not found', { status: 404, headers });
 
   const phaseRows = await db
     .select({ id: phases.id, label: phases.label, sortOrder: cohortPhases.sortOrder })

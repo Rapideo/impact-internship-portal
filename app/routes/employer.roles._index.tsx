@@ -1,8 +1,8 @@
 // Employer roles index (SP5 Phase J).
 //
 // Lists the roles owned by the signed-in employer. The loader filters by
-// employerId — defense-in-depth alongside the `employer_own_roles` RLS
-// policy. Read-only here: create / edit / delete happen on dedicated
+// employerId, and nothing else limits them: `db` bypasses RLS.
+// Read-only here: create / edit / delete happen on dedicated
 // routes.
 //
 // SP7 Phase G rebuild: uppercase display title, NameInitial chip in the Label
@@ -20,7 +20,7 @@ import { eq, sql } from 'drizzle-orm';
 import type { Route } from './+types/employer.roles._index';
 import { getAuthContext } from '~/lib/auth.server';
 import { db } from '~/lib/db.server';
-import { cohorts, interns, roles } from '../../db/schema';
+import { cohorts, roles } from '../../db/schema';
 import { PageHead } from '~/components/PageHead';
 import { TableFilter } from '~/components/TableFilter';
 import { NameInitial } from '~/components/tables/NameInitial';
@@ -37,6 +37,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   if (!auth?.employerId) {
     throw redirect('/login', { headers });
   }
+  // `${roles}.id`, not `${roles.id}`: see listRolesForEmployerWithCohortCount.
   // Roles + a per-role cohorts-using count (gives users an in-context hint
   // before they try to delete; ON DELETE RESTRICT on cohorts.role_id +
   // interns.role_id means an in-use role can't be deleted).
@@ -47,12 +48,8 @@ export async function loader({ request }: Route.LoaderArgs) {
       description: roles.description,
       cohortsUsing: sql<number>`COALESCE((
         SELECT COUNT(*)::int FROM ${cohorts}
-        WHERE ${cohorts.roleId} = ${roles.id}
+        WHERE ${cohorts.roleId} = ${roles}.id
       ), 0)`.as('cohorts_using'),
-      internsUsing: sql<number>`COALESCE((
-        SELECT COUNT(*)::int FROM ${interns}
-        WHERE ${interns.roleId} = ${roles.id} AND ${interns.deletedAt} IS NULL
-      ), 0)`.as('interns_using'),
     })
     .from(roles)
     .where(eq(roles.employerId, auth.employerId))

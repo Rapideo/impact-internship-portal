@@ -10,7 +10,7 @@ describe('admin.interns.new', () => {
 
   it('loader returns employers, cohorts, roles, participation factors', async () => {
     vi.spyOn(guard, 'requireAdmin').mockResolvedValue({
-      auth: { role: 'admin', employerId: null },
+      auth: { userId: 'u1', email: 'admin@example.com', role: 'admin', employerId: null },
       headers: new Headers(),
     });
     vi.spyOn(queries, 'listAllEmployers').mockResolvedValue([
@@ -46,7 +46,7 @@ describe('admin.interns.new', () => {
 
   it('action returns errors when required fields are missing', async () => {
     vi.spyOn(guard, 'requireAdmin').mockResolvedValue({
-      auth: { role: 'admin', employerId: null },
+      auth: { userId: 'u1', email: 'admin@example.com', role: 'admin', employerId: null },
       headers: new Headers(),
     });
     const fd = new FormData();
@@ -65,7 +65,7 @@ describe('admin.interns.new', () => {
 
   it('action creates the intern through createInternWithCode and redirects with ?issued=1', async () => {
     vi.spyOn(guard, 'requireAdmin').mockResolvedValue({
-      auth: { role: 'admin', employerId: null },
+      auth: { userId: 'u1', email: 'admin@example.com', role: 'admin', employerId: null },
       headers: new Headers(),
     });
     const create = vi
@@ -101,7 +101,7 @@ describe('admin.interns.new', () => {
 
   it('action returns 503 with a cohortId error when no Intern ID can be issued', async () => {
     vi.spyOn(guard, 'requireAdmin').mockResolvedValue({
-      auth: { role: 'admin', employerId: null },
+      auth: { userId: 'u1', email: 'admin@example.com', role: 'admin', employerId: null },
       headers: new Headers(),
     });
     vi.spyOn(internCode, 'createInternWithCode').mockRejectedValue(

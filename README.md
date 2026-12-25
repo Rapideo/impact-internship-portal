@@ -1,37 +1,58 @@
 # IMPACT Internship Assessment Portal
 
-Production web app for the IMPACT internship program. See `PRD.md` for product
-requirements and `docs/superpowers/specs/` for design specs.
+Web app for the IMPACT internship program (shown to users as the Equus Portal). See `PRD.md` for the original requirements and
+`docs/superpowers/specs/` for the designs.
+
+> **Moving hosts.** This code runs on Vercel, Neon and Better Auth. Until cutover, the live site still runs older code on Netlify and
+> Supabase. See `docs/deployment.md`.
 
 ## Repo layout
 
-- `Prototypes/PROTOTYPE/` — locked design source-of-truth (static HTML/CSS/JS demo)
-- `app/` — production React Router v7 app
-- `db/` — Drizzle schema, migrations, seeds
-- `tests/` — Vitest unit tests, RLS policy tests, Playwright e2e
-- `docs/` — specs, plans, deployment notes
+- `app/`: the React Router 7 app
+- `db/`: Drizzle schema, migrations, access rules, seeds
+- `scripts/`: local database, accounts, data copy
+- `tests/`: Vitest unit, component and database tests; Playwright browser tests
+- `docs/`: specs, plans, guides, deployment
+- `Prototypes/impact-prototype.zip`: snapshot of the original prototype, which lives in `Rapideo/impact-prototype`
 
-## Local dev
+## Local development
+
+Windows, in Git Bash. Needs Node 22 and PostgreSQL 18 (or `PG_BIN` set to its `bin` folder).
 
 ```bash
 npm install
-cp .env.example .env.local  # then edit with your Supabase + Resend keys
-npm run db:push             # apply schema to your dev Supabase project
-npm run db:apply-policies   # apply RLS policies
-npm run db:seed             # seed dev data
-npm run admin:create -- --email=you@example.com --password=<temp>
-npm run dev                 # open http://localhost:5173
+cp -n .env.example .env.local                # new checkout only; see below
+npm run db:local:start                       # private Postgres on 127.0.0.1:5434
+set -a; source .env.test.local; set +a       # use that database in this shell
+npm run db:migrate
+npm run db:apply-policies
+npm run admin:create -- --email=admin@example.com --password=DevPassword123!
+npm run admin:create -- --email=employer1@example.com --password=DevPassword123!
+npm run db:seed                              # after the accounts: it gives them their roles
+npm run dev                                  # http://localhost:5173
 ```
+
+In a new `.env.local`, set `SESSION_SECRET` and `BETTER_AUTH_SECRET`. Leave the `RESEND_...` lines commented out, or the app thinks email is
+on and tries to send.
+
+`npm run dev` uses the database in `.env.local` unless the shell has another, and refuses one that is not local: it starts,
+but every page is an error that says why. Source `.env.test.local` first, every time.
+
+`npm run db:seed` wipes the data and runs on a local database only. `npm run db:seed:demo` adds enough made-up data to fill the reports. `npm run db:local:stop` stops the database.
 
 ## Tests
 
 ```bash
 npm run lint
 npm run typecheck
-npm test          # Vitest unit
-npm run test:e2e  # Playwright
+npm test          # unit and component tests, no database
+npm run test:rls  # access rules, sign-in and accounts, on the local database
+npm run test:e2e  # Playwright, on the local database, with its own server
 ```
+
+The database tests refuse any database that is not local.
 
 ## Deployment
 
-Deployed to Netlify. See `docs/deployment.md`.
+After cutover, merging to `main` deploys to production on Vercel. Database changes are applied by hand. See
+`docs/deployment.md` and `docs/cicd-overview.md`.

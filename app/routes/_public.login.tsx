@@ -1,9 +1,6 @@
 // Admin sign-in — SP7 Phase D1 rebuild against Prototypes/PROTOTYPE/login.html.
 //
-// The loader + action are PRESERVED VERBATIM from the SP1 implementation —
-// they handle Supabase password sign-in, role decode via getClaims(), and
-// post-auth redirect. Only the default-export render body is rebuilt:
-// composes <PublicNav> (with prototype's login-page link set) + <AuthShell>
+// The render body composes <PublicNav> (with prototype's login-page link set) + <AuthShell>
 // (the SP5 branded two-column shell, prototype's `.login` block) + the
 // prototype's `.login__form-head` "Credentials / Demo — any value works"
 // strip (the demo-note retained for dev clarity — see Deviations in PR) +
@@ -11,12 +8,20 @@
 // `.auth__submit` action + an `.login__divider`-equivalent OR rail + a
 // `.login__secondary` outbound link to /intern/assessments.
 
-import { Form, Link, redirect, useActionData, useNavigation, useSearchParams } from 'react-router';
 import {
-  createSupabaseServerClient,
-  decodeRoleFromJwtPayload,
-  getAuthContext,
-} from '~/lib/auth.server';
+  data,
+  Form,
+  Link,
+  redirect,
+  useActionData,
+  useLoaderData,
+  useNavigation,
+  useSearchParams,
+} from 'react-router';
+import { getAuthContext, signIn } from '~/lib/auth.server';
+import { emailConfigured } from '~/lib/email.server';
+import { LOGIN_LIMIT_MESSAGE } from '~/lib/login-throttle.server';
+import { BUSY_MESSAGE } from '~/lib/password.server';
 import type { Route } from './+types/_public.login';
 import { AuthShell } from '~/components/auth/AuthShell';
 import { PublicNav } from '~/components/nav/PublicNav';
@@ -46,7 +51,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   if (auth) {
     throw redirect(auth.role === 'admin' ? '/admin' : '/employer', { headers });
   }
-  return null;
+  return data({ canEmail: emailConfigured() }, { headers });
 }
 
 export async function action({ request }: Route.ActionArgs) {
@@ -59,51 +64,52 @@ export async function action({ request }: Route.ActionArgs) {
   }
 
   const headers = new Headers();
-  const supabase = createSupabaseServerClient(request, headers);
-  const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
-  if (signInError) return { error: 'Invalid email or password.' };
-
-  // Re-use this client — it holds the new session in memory. Calling getAuthContext()
-  // would build a new client that reads stale cookies from the request and find no session.
-  const { data: claimsData, error: claimsError } = await supabase.auth.getClaims();
-  if (claimsError || !claimsData) {
-    return { error: 'Account configured incorrectly. Contact your administrator.' };
+  const result = await signIn(request, headers, { email, password });
+  if (result.ok) {
+    throw redirect(result.auth.role === 'admin' ? '/admin' : '/employer', { headers });
   }
-  const auth = decodeRoleFromJwtPayload(claimsData.claims);
-  if (!auth) {
-    return { error: 'Account configured incorrectly. Contact your administrator.' };
+  switch (result.reason) {
+    case 'throttled':
+      return { error: LOGIN_LIMIT_MESSAGE };
+    case 'busy':
+      return { error: BUSY_MESSAGE };
+    case 'no-profile':
+      return { error: NOT_LINKED };
+    case 'invalid':
+      return { error: 'Invalid email or password.' };
   }
-  throw redirect(auth.role === 'admin' ? '/admin' : '/employer', { headers });
 }
+
+const NOT_LINKED = 'This account is not linked to an employer. Contact your administrator.';
 
 export interface LoginNotice {
   tone: 'success' | 'danger';
   message: string;
 }
 
-/**
- * Notices other routes redirect here with. Every one of these codes was already
- * being sent — by /auth/callback, /auth/reset and the employer layout — and
- * none of them were rendered, so a failed recovery link looked identical to
- * simply landing on the sign-in page. Exported for test.
- */
-export function loginNotice(params: URLSearchParams): LoginNotice | null {
+/** Notices other routes redirect here with. Exported for test. */
+export function loginNotice(params: URLSearchParams, canEmail: boolean): LoginNotice | null {
   if (params.get('reset') === 'ok') {
     return { tone: 'success', message: 'Password updated. Sign in with your new password.' };
+  }
+  // The password was set from an invite, but signing in with it then failed.
+  if (params.get('accept') === 'ok') {
+    return {
+      tone: 'success',
+      message: 'Your password is set. Sign in with your email and new password.',
+    };
   }
   switch (params.get('error')) {
     case 'link-invalid':
       return {
         tone: 'danger',
-        message:
-          'That link has expired or has already been used. Request a new one, and open it in the same browser you requested it from.',
+        message: canEmail
+          ? 'That link has expired or has already been used. Request a new one.'
+          : 'That link is no longer valid. Ask your administrator for a new one.',
       };
     case 'no-employer':
     case 'employer-missing':
-      return {
-        tone: 'danger',
-        message: 'This account is not linked to an employer. Contact your administrator.',
-      };
+      return { tone: 'danger', message: NOT_LINKED };
     default:
       return null;
   }
@@ -114,7 +120,8 @@ export default function Login() {
   const navigation = useNavigation();
   const isSubmitting = navigation.state === 'submitting';
   const [searchParams] = useSearchParams();
-  const notice = loginNotice(searchParams);
+  const { canEmail } = useLoaderData<typeof loader>();
+  const notice = loginNotice(searchParams, canEmail);
 
   return (
     <>

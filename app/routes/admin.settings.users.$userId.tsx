@@ -3,12 +3,12 @@ import { useState } from 'react';
 import { data, Form, Link, redirect, useActionData, useLoaderData } from 'react-router';
 import type { Route } from './+types/admin.settings.users.$userId';
 import { requireAdmin } from '~/lib/admin-guard.server';
-import { createSupabaseServerClient } from '~/lib/auth.server';
 import { db } from '~/lib/db.server';
 import { UUID_RE } from '~/lib/validation';
 import { listAllEmployers } from '~/lib/admin-queries.server';
 import {
   changeAccountRole,
+  createResetLink,
   deactivateAccount,
   reactivateAccount,
   resendInvite,
@@ -20,6 +20,8 @@ import {
   listAccounts,
   type AccountRole,
 } from '~/lib/users.server';
+import type { OneTimeLink } from '~/lib/account-links.server';
+import { OneTimeLinkCallout } from '~/components/OneTimeLinkCallout';
 import { PageHead } from '~/components/PageHead';
 import { SettingsShell } from '~/components/SettingsShell';
 import { UserStatusPill } from '~/components/UserStatusPill';
@@ -43,14 +45,10 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 }
 
 export async function action({ request, params }: Route.ActionArgs) {
-  const { headers } = await requireAdmin(request);
+  const { auth, headers } = await requireAdmin(request);
+  const actingUserId = auth.userId;
   const userId = params.userId;
   if (!userId || !UUID_RE.test(userId)) throw new Response('Bad Request', { status: 400, headers });
-
-  const supabase = createSupabaseServerClient(request, headers);
-  const { data: claims } = await supabase.auth.getClaims();
-  const actingUserId = claims?.claims?.sub as string | undefined;
-  if (!actingUserId) throw new Response('Unauthorized', { status: 401, headers });
 
   const form = await request.formData();
   const intent = String(form.get('intent') ?? '');
@@ -95,8 +93,15 @@ export async function action({ request, params }: Route.ActionArgs) {
           { headers },
         );
       }
-      await resendInvite({ userId });
+      const invite = await resendInvite({ userId });
+      if (invite.delivered === 'link') return data({ link: invite }, { headers });
       throw redirect('/admin/settings/users?resent=1', { headers });
+    }
+    if (intent === 'reset-link') {
+      // Refuses an account that is not active.
+      const reset = await createResetLink({ userId });
+      if (reset.delivered === 'link') return data({ link: reset }, { headers });
+      return data({ notice: `Reset link emailed to ${reset.email}.` }, { headers });
     }
     if (intent === 'cancel') {
       if (userId === actingUserId)
@@ -126,7 +131,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 
 export default function ManageUser() {
   const { account, employers } = useLoaderData<typeof loader>();
-  const actionData = useActionData<typeof action>();
+  const actionData = useActionData<{ error?: string; notice?: string; link?: OneTimeLink }>();
   const [deleteOpen, setDeleteOpen] = useState(false);
 
   return (
@@ -146,6 +151,16 @@ export default function ManageUser() {
             {actionData.error}
           </div>
         ) : null}
+        {actionData?.notice ? (
+          <div
+            role="status"
+            className="auth__alert auth__alert--success"
+            style={{ marginBottom: 16 }}
+          >
+            {actionData.notice}
+          </div>
+        ) : null}
+        {actionData?.link ? <OneTimeLinkCallout {...actionData.link} /> : null}
 
         <div className="detail-header" style={{ marginTop: 0 }}>
           <h2 className="detail-header__title">{account.email}</h2>
@@ -217,6 +232,14 @@ export default function ManageUser() {
               </button>
             </Form>
           )}
+          {account.status === 'active' ? (
+            <Form method="post">
+              <input type="hidden" name="intent" value="reset-link" />
+              <button className="btn btn--outline" type="submit">
+                Create reset link
+              </button>
+            </Form>
+          ) : null}
           {account.status === 'invited' ? (
             <>
               <Form method="post">

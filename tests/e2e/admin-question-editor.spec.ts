@@ -1,12 +1,7 @@
 import { test, expect } from '@playwright/test';
-
-// Mirror the env-var pattern used by tests/e2e/admin-crud.spec.ts and
-// tests/e2e/auth.spec.ts — these tests inline the login flow rather than
-// pulling in a `support/auth` helper, since one does not exist in this repo.
-// Defaults point at the seeded admin from sub-project 1 Phase H so the spec
-// runs locally without extra setup.
-const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? 'admin@example.com';
-const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? 'DevPassword123!';
+import type postgres from 'postgres';
+import { SEED_QUESTION_SETS } from '../../db/seed-data/question-sets';
+import { signInAsAdmin, withDatabase, appRunning, open } from './support';
 
 // Riverbend — Spring 2026 Production. Seeded in db/seed-data/cohorts.ts and
 // chosen because it has no cohort-tier competency set bound to it (Phase G
@@ -14,13 +9,26 @@ const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? 'DevPassword123!';
 // the cohort competency editor.
 const RIVERBEND_COHORT_ID = '33333333-3333-3333-3333-333333333301';
 
-async function signInAsAdmin(page: import('@playwright/test').Page) {
-  await page.goto('/login');
-  await page.getByLabel(/email/i).fill(ADMIN_EMAIL);
-  await page.getByLabel(/password/i).fill(ADMIN_PASSWORD);
-  await page.getByRole('button', { name: /sign in/i }).click();
-  await expect(page).toHaveURL(/\/admin$/);
-}
+/** Personal Goals as `db:seed` leaves it, and no questions for Riverbend's cohort. */
+const restoreQuestions = () =>
+  withDatabase((sql) =>
+    sql.begin(async (tx) => {
+      const { id, questions } = SEED_QUESTION_SETS.find((set) => set.id === 'personal-goals')!;
+      await tx`DELETE FROM public.questions WHERE question_set_id = ${id}`;
+      for (const q of questions) {
+        await tx`
+          INSERT INTO public.questions
+            (id, question_set_id, type, label, helper_text, required, sort_order, config)
+          VALUES (${q.id}, ${id}, ${q.type}, ${q.label}, ${q.helperText}, ${q.required},
+                  ${q.sortOrder}, ${tx.json(q.config as postgres.JSONValue)})`;
+      }
+      await tx`DELETE FROM public.question_sets WHERE cohort_id = ${RIVERBEND_COHORT_ID}`;
+    }),
+  );
+
+test.describe.configure({ mode: 'default' }); // one worker, so the hooks below run once
+test.beforeAll(restoreQuestions);
+test.afterAll(restoreQuestions);
 
 test.describe('Admin question editor', () => {
   test('edit Personal Goals: change a label, add a likert, save, reload, verify persistence', async ({
@@ -31,7 +39,7 @@ test.describe('Admin question editor', () => {
     // Land on the Assessments index. Heading is "ASSESSMENTS." rendered as
     // an <h1> via PageHead. Match partial / case-insensitive so a copy tweak
     // doesn't break the smoke.
-    await page.goto('/admin/settings/questions');
+    await open(page, '/admin/settings/questions');
     await expect(page.getByRole('heading', { level: 1 })).toContainText(/assessments/i);
 
     // Navigate into the Personal Goals editor. The row is rendered as a
@@ -79,6 +87,7 @@ test.describe('Admin question editor', () => {
 
     // Reload + re-enter the editor; verify both edits persisted.
     await page.reload();
+    await appRunning(page);
     await page
       .getByRole('link', { name: /Personal Goals/ })
       .first()
@@ -96,17 +105,12 @@ test.describe('Admin question editor', () => {
     // The new likert question should now be present. Its question id is
     // generated client-side, so search by the visible label text in the row
     // head; the label text is the most stable thing about a row.
-    //
-    // NOTE: The personal-goals set persists writes across e2e runs (no
-    // teardown — the seeded set isn't restored between specs), so re-runs
-    // can accumulate multiple "How prepared do you feel…" rows. Match the
-    // first one with `.first()` to stay green across repeated local runs.
-    await expect(page.getByText(newRowLabel).first()).toBeVisible();
+    await expect(page.getByText(newRowLabel)).toHaveCount(1);
   });
 
   test('competency landing renders the 3-tier layout', async ({ page }) => {
     await signInAsAdmin(page);
-    await page.goto('/admin/settings/questions/competency');
+    await open(page, '/admin/settings/questions/competency');
     await expect(page.getByRole('heading', { level: 1 })).toContainText(/competency questions/i);
 
     // The three tier cards each have a card title. Match the literal text
@@ -131,7 +135,7 @@ test.describe('Admin question editor', () => {
     // directly to its editor URL rather than the `/new` chooser route — the
     // chooser exists, but loading the cohort directly is the more
     // representative admin flow once the URL is known.
-    await page.goto(`/admin/settings/questions/competency/cohort/${RIVERBEND_COHORT_ID}`);
+    await open(page, `/admin/settings/questions/competency/cohort/${RIVERBEND_COHORT_ID}`);
 
     // The bound cohort name should appear in the heading; the loader passes
     // it through as boundCohortName.

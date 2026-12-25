@@ -1,6 +1,6 @@
 // app/routes/employer.reports.tsx
 // Employer-scoped reports dashboard. Scope is pinned to the signed-in
-// employer's id (from the verified JWT); an optional ?cohortId narrows to one
+// employer's id (from the session); an optional ?cohortId narrows to one
 // of their own cohorts. Auth is enforced by the employer.tsx layout; the
 // !auth?.employerId check here is belt-and-suspenders for TS narrowing.
 

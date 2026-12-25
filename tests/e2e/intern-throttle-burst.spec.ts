@@ -1,12 +1,10 @@
 // Reserve-then-count guard: a parallel burst from ONE IP must not get more than
 // THROTTLE_MAX_FAILURES attempts through. Uses Playwright's request fixture (no
 // browser) with a pinned x-forwarded-for distinct from intern-throttle.spec.ts.
-// Locally the dev server's single service-role connection serialises the burst,
-// so this mostly guards the accounting (every response is either a miss or a
-// refusal, and misses ≤ 10); in production the same invariant holds under real
-// concurrency because the count includes each request's own reserved row.
+// It holds under real concurrency because the count includes each request's own
+// reserved row, so every response is either a miss or a refusal, and misses ≤ 10.
 import { test, expect } from '@playwright/test';
-import postgres from 'postgres';
+import { clearFailedInternIds } from './support';
 
 const IP = '203.0.113.8';
 const EMPLOYER_ID = '11111111-1111-1111-1111-111111111102'; // Northside Hospital Network
@@ -15,16 +13,8 @@ const N = 20;
 
 test.use({ extraHTTPHeaders: { 'x-forwarded-for': IP } });
 
-async function clearAttempts() {
-  const sql = postgres(process.env.DATABASE_URL!, { max: 1, prepare: false });
-  try {
-    await sql`DELETE FROM public.identity_attempts WHERE ip = ${IP}`;
-  } finally {
-    await sql.end();
-  }
-}
-test.beforeAll(clearAttempts);
-test.afterAll(clearAttempts);
+test.beforeAll(() => clearFailedInternIds(IP));
+test.afterAll(() => clearFailedInternIds(IP));
 
 test('a parallel burst cannot exceed the failure threshold', async ({ request }) => {
   const responses = await Promise.all(

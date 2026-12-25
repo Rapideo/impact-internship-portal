@@ -8,7 +8,7 @@ describe('admin._index loader', () => {
 
   it('returns KPIs and recent activity', async () => {
     vi.spyOn(guard, 'requireAdmin').mockResolvedValue({
-      auth: { role: 'admin', employerId: null },
+      auth: { userId: 'u1', email: 'admin@example.com', role: 'admin', employerId: null },
       headers: new Headers(),
     });
     vi.spyOn(queries, 'getAdminHomeKpis').mockResolvedValue({
@@ -49,7 +49,7 @@ describe('admin._index greeting', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date(iso));
     vi.spyOn(guard, 'requireAdmin').mockResolvedValue({
-      auth: { role: 'admin', employerId: null },
+      auth: { userId: 'u1', email: 'admin@example.com', role: 'admin', employerId: null },
       headers: new Headers(),
     });
     vi.spyOn(queries, 'getAdminHomeKpis').mockResolvedValue({

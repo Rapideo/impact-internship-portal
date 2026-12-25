@@ -100,7 +100,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     })
     .from(schema.interns)
     .where(eq(schema.interns.id, internIdParam));
-  if (internRows.length === 0) throw new Response('Intern not found', { status: 404 });
+  if (internRows.length === 0) throw new Response('Intern not found', { status: 404, headers });
   const intern = internRows[0]!;
   const cohortName =
     (

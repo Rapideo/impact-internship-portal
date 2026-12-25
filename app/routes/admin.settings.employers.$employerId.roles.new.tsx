@@ -24,14 +24,14 @@ export const meta: Route.MetaFunction = () => [{ title: 'New Role — Equus Admi
 export async function loader({ request, params }: Route.LoaderArgs) {
   const { headers } = await requireAdmin(request);
   const employer = await getEmployerOrNull(db, params.employerId!);
-  if (!employer) throw new Response('Not Found', { status: 404 });
+  if (!employer) throw new Response('Not Found', { status: 404, headers });
   return data({ employer }, { headers });
 }
 
 export async function action({ request, params }: Route.ActionArgs) {
   const { headers } = await requireAdmin(request);
   const employer = await getEmployerOrNull(db, params.employerId!);
-  if (!employer) throw new Response('Not Found', { status: 404 });
+  if (!employer) throw new Response('Not Found', { status: 404, headers });
   const fd = await request.formData();
   const { values, errors } = parseFormFields(fd, {
     label: requireString('Role Name'),

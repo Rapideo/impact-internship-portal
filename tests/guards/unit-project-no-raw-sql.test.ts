@@ -1,10 +1,10 @@
 // tests/guards/unit-project-no-raw-sql.test.ts
 //
 // Tripwire: nothing in the UNIT project may open a raw postgres-js client or
-// carry a destructive SQL literal. `tests/setup.ts` loads `.env.local` for
-// this project, which on a developer machine is the shared impact-dev cloud
-// database — so a unit test that writes is a unit test that writes to
-// impact-dev on every `npm test`.
+// carry a destructive SQL literal. Until 2026-12-22 `tests/setup.ts` loaded
+// `.env.local` for this project, which on a developer machine is a shared cloud
+// database — so a unit test that wrote was writing there on every `npm test`.
+// It now sets made-up database URLs; this check stays as a second layer.
 //
 // That is exactly what happened: tests/lib/assessment-submissions.server.test.ts
 // (SP4, 2026-05-13) ran `DELETE FROM assessment_submissions WHERE intern_id = …`

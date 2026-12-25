@@ -133,8 +133,21 @@ export default function ProgramInfoSettings() {
   useEffect(() => {
     if (search.get('saved') === '1')
       toast.show({ kind: 'success', label: 'UPDATED', message: 'Program Info updated.' });
-    if (search.get('reseeded') === '1')
+    const reseed = search.get('reseed');
+    if (reseed === 'done')
       toast.show({ kind: 'success', label: 'RESEEDED', message: 'Dev data reseeded.' });
+    if (reseed === 'refused')
+      toast.show({
+        kind: 'danger',
+        label: 'NOT RESEEDED',
+        message: 'Nothing was changed. Only a local database can be reseeded.',
+      });
+    if (reseed === 'failed')
+      toast.show({
+        kind: 'danger',
+        label: 'NOT RESEEDED',
+        message: 'The reseed failed and nothing was changed. The server log says why.',
+      });
   }, [search, toast]);
   const v = (actionData?.values ?? row ?? {}) as {
     programName?: string;
@@ -284,8 +297,8 @@ export default function ProgramInfoSettings() {
                 Wipes every row in the public schema and re-seeds the dev fixtures (employers,
                 cohorts, roles, interns, phases, participation factors, question sets, program
                 info). Equivalent to running <code>npm run db:seed</code>. Only available in
-                non-production environments; the route refuses to run against the impact-prod
-                project ref.
+                non-production environments; it refuses any database that is not local. Accounts,
+                and the employers they belong to, are kept.
               </>
             }
           >

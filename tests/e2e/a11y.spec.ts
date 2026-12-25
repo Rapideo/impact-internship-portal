@@ -18,25 +18,10 @@
 // because their violations duplicate the list-page findings.
 
 import { test } from '@playwright/test';
+import { signInAsAdmin, signInAsEmployer, open } from './support';
 import AxeBuilder from '@axe-core/playwright';
-import { config } from 'dotenv';
-
-config({ path: '.env.local' });
-config();
-
-const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? 'admin@example.com';
-const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? 'DevPassword123!';
-const EMPLOYER_EMAIL = process.env.E2E_EMPLOYER_EMAIL ?? 'employer1@example.com';
-const EMPLOYER_PASSWORD = process.env.E2E_EMPLOYER_PASSWORD ?? 'DevPassword123!';
 
 type Counts = { critical: number; serious: number; moderate: number; minor: number };
-
-async function signIn(page: import('@playwright/test').Page, email: string, password: string) {
-  await page.goto('/login');
-  await page.getByLabel(/email/i).fill(email);
-  await page.getByLabel(/password/i).fill(password);
-  await page.getByRole('button', { name: /sign in/i }).click();
-}
 
 async function captureRoute(page: import('@playwright/test').Page, route: string) {
   const results = await new AxeBuilder({ page })
@@ -53,30 +38,30 @@ async function captureRoute(page: import('@playwright/test').Page, route: string
 
 test.describe('a11y smoke (WCAG 2.1 AA, first-pass baseline)', () => {
   test('login', async ({ page }) => {
-    await page.goto('/login');
+    await open(page, '/login');
     await captureRoute(page, '/login');
   });
 
   test('admin home', async ({ page }) => {
-    await signIn(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+    await signInAsAdmin(page);
     await page.waitForURL(/\/admin$/, { timeout: 15_000 });
     await captureRoute(page, '/admin');
   });
 
   test('admin interns list', async ({ page }) => {
-    await signIn(page, ADMIN_EMAIL, ADMIN_PASSWORD);
-    await page.goto('/admin/interns');
+    await signInAsAdmin(page);
+    await open(page, '/admin/interns');
     await captureRoute(page, '/admin/interns');
   });
 
   test('employer home', async ({ page }) => {
-    await signIn(page, EMPLOYER_EMAIL, EMPLOYER_PASSWORD);
+    await signInAsEmployer(page);
     await page.waitForURL(/\/employer$/, { timeout: 15_000 });
     await captureRoute(page, '/employer');
   });
 
   test('intern self-id chooser', async ({ page }) => {
-    await page.goto('/intern/assessments');
+    await open(page, '/intern/assessments');
     await captureRoute(page, '/intern/assessments');
   });
 });

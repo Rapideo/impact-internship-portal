@@ -1,8 +1,8 @@
 // Employer role creation (SP5 Phase J).
 //
-// Insert is done through the authenticated supabase client so the
-// `employer_own_roles` RLS policy is enforced; the `employer_id` column is
-// pinned to the signed-in user's employer scope server-side.
+// The insert runs in `withUserDb`, so the `employer_own_roles` RLS policy is
+// enforced; the `employer_id` column is pinned to the signed-in user's
+// employer server-side.
 //
 // SP7 Phase G rebuild: MetaStrip in PageHead shows the parent Employer name
 // (sourced from the layout outlet context — no additional DB round-trip),
@@ -21,8 +21,10 @@ import {
   useOutletContext,
 } from 'react-router';
 import type { Route } from './+types/employer.roles.new';
-import { createSupabaseServerClient, getAuthContext } from '~/lib/auth.server';
+import { getAuthContext } from '~/lib/auth.server';
+import { requireWritten, withUserDb, writeFailure } from '~/lib/user-db.server';
 import { errorsByField, optionalString, parseFormFields, requireString } from '~/lib/validation';
+import { roles } from '../../db/schema';
 import { PageHead } from '~/components/PageHead';
 import { MetaStrip } from '~/components/MetaStrip';
 import { IdentityCard } from '~/components/IdentityCard';
@@ -46,17 +48,19 @@ export async function action({ request }: Route.ActionArgs) {
   if (errors.length > 0) {
     return data({ errors, values }, { headers, status: 400 });
   }
-  const supabase = createSupabaseServerClient(request, headers);
-  const { error } = await supabase.from('roles').insert({
-    label: values.label,
-    description: values.description,
-    employer_id: auth.employerId,
-  });
-  if (error) {
-    return data(
-      { errors: [{ field: '_form', message: `Save failed: ${error.message}` }], values },
-      { headers, status: 500 },
+  const { employerId } = auth;
+  try {
+    await withUserDb(auth, async (tx) =>
+      requireWritten(
+        await tx
+          .insert(roles)
+          .values({ ...values, employerId })
+          .returning({ id: roles.id }),
+      ),
     );
+  } catch (err) {
+    const { status, message } = writeFailure('adding a role', err);
+    return data({ errors: [{ field: '_form', message }], values }, { headers, status });
   }
   throw redirect('/employer/roles?created=1', { headers });
 }

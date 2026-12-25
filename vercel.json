@@ -1,0 +1,25 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["iad1"],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" }
+      ]
+    },
+    {
+      "source": "/((?!auth/(?:reset|accept)).*)",
+      "missing": [{ "type": "query", "key": "token" }],
+      "headers": [{ "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }]
+    },
+    {
+      "source": "/auth/(reset|accept)(.*)",
+      "headers": [
+        { "key": "Referrer-Policy", "value": "strict-origin" },
+        { "key": "Cache-Control", "value": "no-store" }
+      ]
+    }
+  ]
+}

@@ -1,39 +1,23 @@
-import postgres from 'postgres';
-import { drizzle } from 'drizzle-orm/postgres-js';
-import * as schema from '../../db/schema';
+import { openDatabase } from './db-pool.server';
 import { env } from './env.server';
 
 /**
- * Service-role Drizzle client. Bypasses RLS by connecting as a Postgres
- * superuser/BYPASSRLS role.
+ * The database for work nobody is signed in for. Its login bypasses RLS, and so does the one
+ * `db` uses: today they are the same, so the difference is a convention.
  *
  * Use ONLY in the two anonymous paths: the intern self-assessment submission
  * insert (+ `getOneShotSubmission` read) and the identity throttle in
  * `identity-throttle.server.ts`. Never expose to client code; never use in
- * admin/employer paths where RLS-scoped queries are the correct safety net.
+ * admin/employer paths.
  *
- * Connection URL resolution (carry-over #77):
- * - Prefers `DATABASE_SERVICE_URL` when set so the pool client (`db.server.ts`)
- *   can be downgraded to a real `anon` Postgres role for genuine RLS
- *   enforcement.
- * - Falls back to `DATABASE_POOL_URL` so today's dev + prod environments
- *   keep working unchanged until the Supabase role provisioning lands.
+ * Uses `DATABASE_SERVICE_URL` when set, else `DATABASE_POOL_URL`. The first is for giving `db` a
+ * login that RLS applies to, which needs code changes too: see `env.server.ts`.
  *
- * `tests/rls/assessment-submissions.test.ts` verifies the contract end-to-end
- * (anon-key denied, service-role inserts). `prepare: false` is required for
- * Supavisor transaction-mode compatibility (mirrors `db.server.ts`).
+ * `tests/rls/assessment-submissions.test.ts` covers the contract (anon denied,
+ * service role inserts).
  */
-const client = postgres(env.DATABASE_SERVICE_URL ?? env.DATABASE_POOL_URL, {
-  max: 1,
-  prepare: false,
-  // Serverless hardening (incident 2026-09-12): a Lambda instance is frozen between
-  // invocations and its idle pooler socket can be dropped silently; the next query on a
-  // half-open socket hangs until the platform kills the invocation. Close idle
-  // connections ourselves, recycle long-lived ones, and never wait 30 s to connect.
-  idle_timeout: 20,
-  max_lifetime: 60 * 30,
-  connect_timeout: 10,
-});
-
-export const dbService = drizzle(client, { schema });
+export const dbService = openDatabase(
+  env.DATABASE_SERVICE_URL ?? env.DATABASE_POOL_URL,
+  'db.service',
+);
 export type DBService = typeof dbService;

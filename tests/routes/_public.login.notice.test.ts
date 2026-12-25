@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import { loginNotice } from '~/routes/_public.login';
 
-const notice = (qs: string) => loginNotice(new URLSearchParams(qs));
+const notice = (qs: string, canEmail = true) => loginNotice(new URLSearchParams(qs), canEmail);
 
 describe('loginNotice', () => {
   it('confirms a completed password reset', () => {
@@ -16,11 +16,25 @@ describe('loginNotice', () => {
     });
   });
 
-  it('explains a dead recovery link, including the same-browser requirement', () => {
-    const n = notice('error=link-invalid');
-    expect(n?.tone).toBe('danger');
-    expect(n?.message).toMatch(/expired|already been used/i);
-    expect(n?.message).toMatch(/same browser/i);
+  it('confirms a password set from an invite, when signing in then failed', () => {
+    expect(notice('accept=ok')).toEqual({
+      tone: 'success',
+      message: 'Your password is set. Sign in with your email and new password.',
+    });
+  });
+
+  it('explains a dead link', () => {
+    expect(notice('error=link-invalid')).toEqual({
+      tone: 'danger',
+      message: 'That link has expired or has already been used. Request a new one.',
+    });
+  });
+
+  it('sends people to their administrator for a new link when the portal sends no email', () => {
+    expect(notice('error=link-invalid', false)).toEqual({
+      tone: 'danger',
+      message: 'That link is no longer valid. Ask your administrator for a new one.',
+    });
   });
 
   it('explains both employer-scope redirects the employer layout sends', () => {

@@ -1,15 +1,11 @@
-import { config } from 'dotenv';
-config({ path: '.env.local' });
-config({ path: '.env.test', override: false });
-
 import { chromium, type Browser, type BrowserContext } from '@playwright/test';
 import { mkdir, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { APP_URL, withServer } from '../tests/e2e/server';
 
 const PROTOTYPE_DIR =
   process.env.AUDIT_PROTOTYPE_DIR ?? 'C:/Projects/impact-prototype/Prototypes/PROTOTYPE';
-const PROD_BASE = process.env.AUDIT_BASE_URL ?? 'http://localhost:5173';
 // SP7 Phase H extension — default to the close-out reference set. Older
 // per-phase folders (2026-05-18, 2026-05-18-sp7-d1/d2/e1/g) remain on disk
 // as the historical phase-by-phase references that backed Gates G3–G7.
@@ -172,7 +168,7 @@ const PROTOTYPE_ONLY_EXTRA: { slug: string; prototype: string }[] = [
 async function login(context: BrowserContext, email: string, password: string, role: AuthCtx) {
   const page = await context.newPage();
   await page.setViewportSize(VIEWPORT);
-  await page.goto(`${PROD_BASE}/login`, { waitUntil: 'networkidle' });
+  await page.goto(`${APP_URL}/login`, { waitUntil: 'networkidle' });
   await page.fill('input[name=email]', email);
   await page.fill('input[name=password]', password);
   await Promise.all([
@@ -211,9 +207,9 @@ async function firstIdFromList(
   const page = await ctx.newPage();
   await page.setViewportSize(VIEWPORT);
   try {
-    await page.goto(`${PROD_BASE}${listPath}`, { waitUntil: 'networkidle', timeout: 30_000 });
+    await page.goto(`${APP_URL}${listPath}`, { waitUntil: 'networkidle', timeout: 30_000 });
   } catch {
-    await page.goto(`${PROD_BASE}${listPath}`, { waitUntil: 'domcontentloaded', timeout: 15_000 });
+    await page.goto(`${APP_URL}${listPath}`, { waitUntil: 'domcontentloaded', timeout: 15_000 });
   }
   await page.waitForTimeout(300);
   const id = await page
@@ -255,7 +251,7 @@ async function main() {
     if (pair.prodPath) {
       await capture(
         ctxFor(pair.auth),
-        `${PROD_BASE}${pair.prodPath}`,
+        `${APP_URL}${pair.prodPath}`,
         path.join(OUT_DIR, `${pair.slug}__b-production.png`),
       );
     }
@@ -362,14 +358,14 @@ async function main() {
     // reached by a fixed slug. Others crawl the list for a UUID first.
     let prodUrl: string;
     if (d.slug === 'admin-question-set-personal-goals') {
-      prodUrl = `${PROD_BASE}${d.detailPath('personal-goals')}`;
+      prodUrl = `${APP_URL}${d.detailPath('personal-goals')}`;
     } else {
       const id = await firstIdFromList(ctx, d.listPath, d.idPathPrefix);
       if (!id) {
         console.warn(`    ! No row found in ${d.listPath} — skipping production capture`);
         continue;
       }
-      prodUrl = `${PROD_BASE}${d.detailPath(id)}`;
+      prodUrl = `${APP_URL}${d.detailPath(id)}`;
     }
     await capture(ctx, prodUrl, path.join(OUT_DIR, `${d.slug}__b-production.png`));
   }
@@ -408,7 +404,7 @@ async function main() {
   console.log(`\nDone. Captured ${files.length} screenshots in ${OUT_DIR}/`);
 }
 
-main().catch((e) => {
+withServer(main).catch((e) => {
   console.error(e);
   process.exit(1);
 });

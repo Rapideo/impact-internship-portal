@@ -1,6 +1,7 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from './db.server';
 import { dbService } from './db.service.server';
+import { pgError } from './pg-error';
 import { assessmentSubmissions } from '../../db/schema';
 import type { SerializedAnswers } from './question-types';
 
@@ -29,8 +30,8 @@ export class AssessmentAlreadySubmittedError extends Error {
 }
 
 /**
- * Insert via the service-role client (bypasses RLS). Used by anonymous intern
- * self-assessment submissions where the actor has no JWT.
+ * Insert via `dbService` (bypasses RLS). Used by anonymous intern
+ * self-assessment submissions, where nobody is signed in.
  *
  * Identity revalidation is the caller's responsibility (action handler should
  * call `getCurrentInternIdentity()` first and confirm the result matches the
@@ -77,12 +78,7 @@ export async function insertAnonymousSubmission(input: {
     if (!row) throw new Error('insertAnonymousSubmission: no row returned');
     return row.id;
   } catch (err: unknown) {
-    if (
-      typeof err === 'object' &&
-      err !== null &&
-      'code' in err &&
-      (err as { code: unknown }).code === '23505'
-    ) {
+    if (pgError(err)?.code === '23505') {
       throw new AssessmentAlreadySubmittedError(input.type, input.internId);
     }
     throw err;
@@ -90,11 +86,28 @@ export async function insertAnonymousSubmission(input: {
 }
 
 /**
- * Admin-side insert-or-update via the regular (RLS-scoped) `db` client.
+ * Runs `save`, which must update the intern's exit survey or insert the first one. If someone
+ * else inserted it in between, the unique index refuses this insert, and running `save` again
+ * updates theirs. So the later one counts, and nobody sees an error.
+ */
+export async function savingExitSurvey<T>(save: () => Promise<T>): Promise<T> {
+  try {
+    return await save();
+  } catch (err) {
+    const pg = pgError(err);
+    if (pg?.code !== '23505' || pg.constraint !== 'submissions_one_exit_survey_per_intern') {
+      throw err;
+    }
+    return save();
+  }
+}
+
+/**
+ * Admin-side insert-or-update. Uses `db`, which bypasses RLS: the route must have checked that
+ * this is an admin.
  * - For `type='competency'`: always inserts a new row (multiple per phase
  *   allowed per PRD §7.4).
- * - For `type='exit-employer-survey'`: upsert by (intern_id, type) — admin
- *   can re-save without creating duplicates.
+ * - For `type='exit-employer-survey'`: an intern has one, so it is updated if it exists.
  *
  * The action handler is responsible for setting `submittedBy` to the
  * current admin user's id when available (null otherwise).
@@ -106,10 +119,14 @@ export async function insertOrUpdateSubmissionAsAdmin(input: {
   answers: SerializedAnswers;
   submittedBy: string | null;
 }): Promise<string> {
-  if (input.type === 'exit-employer-survey') {
-    const existing = await db
-      .select({ id: assessmentSubmissions.id })
-      .from(assessmentSubmissions)
+  if (input.type === 'competency') return insertAsAdmin(input);
+  return savingExitSurvey(async () => {
+    const [updated] = await db
+      .update(assessmentSubmissions)
+      .set({
+        answers: input.answers as Record<string, unknown>,
+        submittedBy: input.submittedBy,
+      })
       .where(
         and(
           eq(assessmentSubmissions.internId, input.internId),
@@ -117,19 +134,14 @@ export async function insertOrUpdateSubmissionAsAdmin(input: {
           isNull(assessmentSubmissions.deletedAt),
         ),
       )
-      .limit(1);
-    const existingRow = existing[0];
-    if (existingRow) {
-      await db
-        .update(assessmentSubmissions)
-        .set({
-          answers: input.answers as Record<string, unknown>,
-          submittedBy: input.submittedBy,
-        })
-        .where(eq(assessmentSubmissions.id, existingRow.id));
-      return existingRow.id;
-    }
-  }
+      .returning({ id: assessmentSubmissions.id });
+    return updated?.id ?? insertAsAdmin(input);
+  });
+}
+
+async function insertAsAdmin(
+  input: Parameters<typeof insertOrUpdateSubmissionAsAdmin>[0],
+): Promise<string> {
   const rows = await db
     .insert(assessmentSubmissions)
     .values({
@@ -155,9 +167,8 @@ export async function getSubmission(id: string) {
 }
 
 export async function getOneShotSubmission(internId: string, type: SubmissionType) {
-  // Service-role client: this is called from the intern public flow with only
-  // an HMAC-signed identity cookie (no Supabase JWT), so RLS-bound queries
-  // would return zero rows once Task #77 splits the URLs. See Task #76.
+  // `dbService`, because interns have only a signed identity cookie and no session. Today `db`
+  // could read this too, but not once it has a login of its own that RLS applies to.
   const rows = await dbService
     .select()
     .from(assessmentSubmissions)

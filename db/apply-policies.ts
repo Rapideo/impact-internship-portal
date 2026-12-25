@@ -5,14 +5,11 @@ config();
 import postgres from 'postgres';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { assertTarget, KNOWN_TARGETS } from './environments';
 
 const POLICIES_DIR = join(process.cwd(), 'db', 'policies');
 const databaseUrl = process.env.DATABASE_URL;
-
-if (!databaseUrl) {
-  console.error('DATABASE_URL is required');
-  process.exit(1);
-}
+assertTarget(databaseUrl, KNOWN_TARGETS);
 
 async function main() {
   const files = (await readdir(POLICIES_DIR)).filter((f) => f.endsWith('.sql')).sort();

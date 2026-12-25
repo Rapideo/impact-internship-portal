@@ -98,7 +98,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     })
     .from(schema.cohorts)
     .where(eq(schema.cohorts.id, cohortIdParam));
-  if (cohortRows.length === 0) throw new Response('Cohort not found', { status: 404 });
+  if (cohortRows.length === 0) throw new Response('Cohort not found', { status: 404, headers });
   const cohort = cohortRows[0]!;
   const employerName =
     (

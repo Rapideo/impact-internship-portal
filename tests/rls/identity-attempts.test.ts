@@ -1,34 +1,30 @@
-import { config } from 'dotenv';
-config({ path: '.env.local' });
-config();
-
+// The intern throttle's table is for the service client only: a visitor who could write to
+// it could lock others out, and one who could read it would see addresses.
 import { describe, it, expect } from 'vitest';
-import { createClient } from '@supabase/supabase-js';
-import { withClaims, EMPLOYER_CLAIMS } from './test-helpers';
+import { asAnon, withClaims, EMPLOYER_CLAIMS } from './test-helpers';
 
-describe('RLS: identity_attempts is invisible to the JWT roles', () => {
-  it('anon-key client cannot select', async () => {
-    const anon = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!);
-    const { data, error } = await anon.from('identity_attempts').select('id').limit(1);
-    // RLS enabled with no policies → zero rows (PostgREST returns [] not an error).
-    expect(error).toBeNull();
-    expect(data).toEqual([]);
+const REFUSED = { code: '42501', message: 'permission denied for table identity_attempts' };
+const EMPLOYER = EMPLOYER_CLAIMS(
+  '00000000-0000-0000-0000-000000000001',
+  '11111111-1111-1111-1111-111111111102',
+);
+
+describe('RLS: identity_attempts is out of reach of anon and authenticated', () => {
+  it('anon cannot select', async () => {
+    await expect(
+      asAnon((sql) => sql`SELECT id FROM public.identity_attempts LIMIT 1`),
+    ).rejects.toMatchObject(REFUSED);
   });
 
-  it('anon-key client cannot insert', async () => {
-    const anon = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!);
-    const { error } = await anon.from('identity_attempts').insert({ ip: '203.0.113.1' });
-    expect(error).toBeTruthy();
+  it('anon cannot insert', async () => {
+    await expect(
+      asAnon((sql) => sql`INSERT INTO public.identity_attempts (ip) VALUES ('203.0.113.1')`),
+    ).rejects.toMatchObject(REFUSED);
   });
 
-  it('authenticated role cannot select (RLS on, no policies)', async () => {
-    const rows = await withClaims(
-      EMPLOYER_CLAIMS(
-        '00000000-0000-0000-0000-000000000001',
-        '11111111-1111-1111-1111-111111111102',
-      ),
-      (sql) => sql`SELECT id FROM public.identity_attempts LIMIT 1`,
-    );
-    expect(rows).toHaveLength(0);
+  it('authenticated cannot select', async () => {
+    await expect(
+      withClaims(EMPLOYER, (sql) => sql`SELECT id FROM public.identity_attempts LIMIT 1`),
+    ).rejects.toMatchObject(REFUSED);
   });
 });

@@ -1,15 +1,13 @@
 // Admin Competency edit route (SP4 Phase D, Task 22).
 //
 // UPDATEs an existing competency submission in place (phase + answers).
-// Uses the regular RLS-scoped `db` client because the `admin_all_submissions`
-// policy in db/policies/0002_admin_all.sql grants FOR ALL to admin JWTs.
+// Uses `db`, which bypasses RLS, so `requireAdmin` is what keeps others out.
 
 import { useEffect } from 'react';
 import { eq } from 'drizzle-orm';
 import { data, Link, redirect, useActionData, useLoaderData } from 'react-router';
 import type { Route } from './+types/admin.assessments.competency.edit.$id';
 import { requireAdmin } from '~/lib/admin-guard.server';
-import { createSupabaseServerClient } from '~/lib/auth.server';
 import { db } from '~/lib/db.server';
 import { assessmentSubmissions } from '../../db/schema';
 import {
@@ -66,7 +64,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 }
 
 export async function action({ request, params }: Route.ActionArgs) {
-  const { headers } = await requireAdmin(request);
+  const { auth, headers } = await requireAdmin(request);
   const id = params.id;
   const submission = await getSubmission(id);
   if (!submission || submission.type !== 'competency') {
@@ -104,18 +102,12 @@ export async function action({ request, params }: Route.ActionArgs) {
     return data({ errors: v.errors }, { status: 400, headers });
   }
 
-  const supabase = createSupabaseServerClient(request, headers);
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const submittedBy = user?.id ?? null;
-
   await db
     .update(assessmentSubmissions)
     .set({
       phase,
       answers: answers as Record<string, unknown>,
-      submittedBy,
+      submittedBy: auth.userId,
     })
     .where(eq(assessmentSubmissions.id, submission.id));
 

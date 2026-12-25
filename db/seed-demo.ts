@@ -1,5 +1,5 @@
 /**
- * db/seed-demo.ts — Additive, idempotent demo-data generator for impact-dev.
+ * db/seed-demo.ts — Additive, idempotent demo-data generator.
  *
  * Adds ~19 employers, ~34 cohorts, ~144 interns plus entry assessments,
  * participation factors, employment outcomes, and a subset of assessment submissions
@@ -10,7 +10,7 @@
  *   - Does NOT touch profiles, auth.users, question_sets, questions, or program_info.
  *   - All IDs are deterministic (no Math.random for ids) so re-running is safe.
  *   - Runtime `new Date()` is used ONLY for column VALUES (submittedAt offsets).
- *   - Prod guard: refuses to run against impact-prod.
+ *   - Runs only on the local and staging databases (db/environments.ts).
  */
 
 import { config } from 'dotenv';
@@ -19,25 +19,11 @@ config();
 
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
+import { assertTarget, DEMO_SEED_TARGETS } from './environments';
 import * as schema from './schema';
 
-/* ─── Prod guard ────────────────────────────────────────────────────── */
-
 const databaseUrl = process.env.DATABASE_URL;
-if (!databaseUrl) {
-  console.error('ERROR: DATABASE_URL is required.');
-  process.exit(1);
-}
-
-const PROD_PROJECT_REF = 'ptnhzdkspzquwcxdoqbt';
-if (databaseUrl.includes(PROD_PROJECT_REF)) {
-  console.error(
-    `ERROR: DATABASE_URL points to impact-prod (${PROD_PROJECT_REF}). ` +
-      'Refusing to run demo seed against production.',
-  );
-  console.error('Demo seeds are dev-only. Point DATABASE_URL at impact-dev and retry.');
-  process.exit(1);
-}
+assertTarget(databaseUrl, DEMO_SEED_TARGETS);
 
 /* ─── ID helpers ─────────────────────────────────────────────────────
  *
