@@ -155,6 +155,8 @@ The app in `app/` is a React Router 7 server (framework mode). Its own code sign
 
 React Router 7, React 18, TypeScript 5, Vite 6, Drizzle ORM 0.45, `pg`, Better Auth (pinned to an exact version, 1.7.31), `bcryptjs`, Resend (off until configured), Sentry, Vitest 3, Playwright, ESLint 9, Prettier 3, Node 22. `@vercel/react-router` builds for Vercel. The `postgres` package is a dev dependency for seeds, `db:apply-policies` and tests only; app code uses `pg`.
 
+**After changing a dependency, run `npx npm@10 install --package-lock-only`.** CI and Vercel use Node 22 with npm 10, whose `npm ci` refuses a lock file that a newer npm wrote without some optional packages.
+
 ### Local development
 
 Windows, in Git Bash. PostgreSQL 18 must be installed, or `PG_BIN` set to its `bin` folder.
