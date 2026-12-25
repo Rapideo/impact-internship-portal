@@ -47,6 +47,7 @@ const PROD = 'ptnhzdkspzquwcxdoqbt';
 const direct = (ref: string) => `postgresql://postgres:s3cret@db.${ref}.supabase.co:5432/postgres`;
 const pooler = (ref: string) =>
   `postgresql://postgres.${ref}:s3cret@aws-1-us-east-2.pooler.supabase.com:5432/postgres`;
+const reader = (ref: string) => pooler(ref).replace('postgres.', 'copyreader.');
 const STAGING = 'postgresql://u:s3cret@ep-made-up-staging-1.us-east-1.aws.neon.tech/app';
 const PRODUCTION = 'postgresql://u:s3cret@ep-made-up-prod-2-pooler.us-east-1.aws.neon.tech/app';
 const LOCAL = 'postgresql://u:s3cret@127.0.0.1:5434/x';
@@ -64,6 +65,7 @@ describe('the source', () => {
   it.each([
     [direct(DEV), 'staging'],
     [pooler(DEV), 'staging'],
+    [reader(DEV), 'staging'],
     [direct(PROD), 'production'],
     [pooler(PROD).replace('postgresql', 'postgres'), 'production'],
     [direct(DEV).replace('s3cret', 'a%40b:c'), 'staging'],
@@ -85,6 +87,11 @@ describe('the source', () => {
     ['two projects in one URL', direct(PROD).replace('postgres:', `postgres.${DEV}:`)],
     ['no project in a pooler user', pooler(DEV).replace(`.${DEV}`, '')],
     ['a ref in the wrong place', pooler(DEV).replace('postgres.', 'other.')],
+    ['the temporary login on impact-prod', reader(PROD)],
+    ['the temporary login on another project', reader(other)],
+    ['the temporary login, transaction pooler', reader(DEV).replace('5432', '6543')],
+    ['the temporary login on another host', reader(DEV).replace('supabase.com', 'example.com')],
+    ['the temporary login, direct host', direct(DEV).replace('postgres:', `copyreader.${DEV}:`)],
     ['a ref with more after it', direct(DEV).replace('.supabase', 'x.supabase')],
     ['a lookalike host', direct(DEV).replace('supabase.co', 'supabase.co.example.com')],
     ['a lookalike pooler', pooler(DEV).replace('pooler.supabase.com', 'pooler-supabase.com')],
@@ -113,7 +120,17 @@ describe('the pair', () => {
   });
 
   it('is nothing else', () => {
-    const sources = [direct(DEV), direct(PROD), pooler(DEV), pooler(PROD), STAGING, LOCAL, ''];
+    const sources = [
+      direct(DEV),
+      direct(PROD),
+      pooler(DEV),
+      pooler(PROD),
+      reader(DEV),
+      reader(PROD),
+      STAGING,
+      LOCAL,
+      '',
+    ];
     const targets = [STAGING, PRODUCTION, LOCAL, direct(DEV), direct(PROD), ''];
     const accepted = (['staging', 'production'] as const).flatMap((environment) =>
       sources.flatMap((source) =>
@@ -125,6 +142,7 @@ describe('the pair', () => {
     expect(accepted).toEqual([
       ['staging', direct(DEV), STAGING],
       ['staging', pooler(DEV), STAGING],
+      ['staging', reader(DEV), STAGING],
       ['production', direct(PROD), PRODUCTION],
       ['production', pooler(PROD), PRODUCTION],
     ]);
@@ -310,6 +328,7 @@ describe('accounts', () => {
       invited: 0,
       deactivated: 0,
       unconfirmed: 0,
+      undated: 0,
       unusableEmails: 0,
     });
   });
@@ -334,6 +353,17 @@ describe('accounts', () => {
     expect(counts.invited).toBe(1);
   });
 
+  it.each([
+    ['both times', { createdAt: null, updatedAt: null }, NOW, NOW],
+    ['a creation time', { createdAt: null }, account().updatedAt, account().updatedAt],
+    ['an update time', { updatedAt: null }, account().createdAt, account().createdAt],
+  ])('get a time, and are counted, if they lack %s', (_name, over, created, updated) => {
+    const { user, credentials, counts } = convert(account(over));
+    expect(user.slice(6)).toEqual([created, updated]);
+    expect(credentials[0]!.slice(-2)).toEqual([created, updated]);
+    expect(counts).toMatchObject({ active: 1, undated: 1 });
+  });
+
   it('are deactivated while banned, and keep their password', () => {
     const { user, credentials, counts } = convert(account({ banned: true }));
     expect(user[5]).toBe(NOW);
@@ -350,7 +380,6 @@ describe('accounts', () => {
     ['1 using single sign-on', account({ email: 'two@example.com', sso: true })],
     ['1 anonymous', account({ email: 'two@example.com', anonymous: true })],
     ['1 with a password that is not bcrypt', account({ email: 'two@example.com', password: 'x' })],
-    ['1 with no creation', account({ email: 'two@example.com', createdAt: null })],
   ])('stop the copy, with a count only: %s', (expected, second) => {
     const message = messageOf(() => convertAccounts([account(), second], NOW));
     expect(message).toContain(expected);

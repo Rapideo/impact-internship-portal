@@ -469,6 +469,8 @@ unset SRC DST
   database, with his approval for that write, then start the copy again.
 - Not copied: sessions, unused links, and attempt counters. Everyone signs in again. Send pending invites again.
 - The output counts the accounts with a password but an unconfirmed email. They need a new link.
+- An account with no creation or update date gets the time of the copy, and is counted. On 2026-12-25 `impact-dev` had three, all left
+  over from automated tests.
 - The script has only run against local databases so far. The first dry run is the first real test.
 
 ## Copying again

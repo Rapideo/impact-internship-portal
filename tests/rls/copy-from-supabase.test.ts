@@ -322,6 +322,20 @@ describe('db:copy', { timeout: 30_000 }, () => {
     expect(output.join('\n')).toMatch(/password but an unconfirmed email.*: 1\./);
   });
 
+  it('copies an account that has no dates, and says so', async () => {
+    await source`UPDATE auth.users SET created_at = null, updated_at = null WHERE id = ${user(3)}`;
+    try {
+      await copy();
+    } finally {
+      await source`UPDATE auth.users SET created_at = ${TIME}::text::timestamptz,
+        updated_at = ${TIME}::text::timestamptz WHERE id = ${user(3)}`;
+    }
+    const [row] = await target`SELECT created_at > now() - interval '5 minutes' AS created,
+      updated_at = created_at AS same FROM auth.users WHERE id = ${user(3)}`;
+    expect(row).toEqual({ created: true, same: true });
+    expect(output.join('\n')).toContain('Accounts with a date missing, filled in by the copy: 1.');
+  });
+
   it('lets people sign in to the app with the password they had', async () => {
     await copy();
     vi.stubEnv('DATABASE_POOL_URL', urlOf(NAMES.target).href);

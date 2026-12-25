@@ -91,10 +91,13 @@ const SUPABASE_URL = /^postgres(?:ql)?:\/\/([a-z0-9.]+):[^\s\\/?#@]+@([a-z0-9.-]
 const DIRECT_HOST = /^db\.([a-z]{20})\.supabase\.co$/;
 const POOLER_HOST = /^aws-\d+-[a-z]+-[a-z]+-\d+\.pooler\.supabase\.com$/;
 const POOLER_USER = /^postgres\.([a-z]{20})$/;
+// A temporary read-only login, made by hand on impact-dev for the staging copy. Pooler only.
+const DEV_COPY_USER = 'copyreader.zdrxxcbhiovoaubkcqfj';
 
 /** Which environment's source this URL is, or null for anything not positively recognised. */
 export function identifySource(url: string): Environment | null {
   const [, user = '', host = ''] = SUPABASE_URL.exec(url) ?? [];
+  if (user === DEV_COPY_USER) return POOLER_HOST.test(host) ? 'staging' : null;
   const ref =
     user === 'postgres'
       ? DIRECT_HOST.exec(host)?.[1]
@@ -315,7 +318,6 @@ export function convertAccounts(accounts: SourceAccount[], now: string) {
       'with a password that is not bcrypt',
       count(accounts, (a) => !!a.password && !BCRYPT.test(a.password)),
     ],
-    ['with no creation or update time', count(accounts, (a) => !a.createdAt || !a.updatedAt)],
   ];
   const found = problems.filter(([, n]) => n > 0);
   if (found.length) {
@@ -324,6 +326,9 @@ export function convertAccounts(accounts: SourceAccount[], now: string) {
     );
   }
 
+  // Better Auth needs both times. An account made by hand in SQL can lack them.
+  const created = (a: SourceAccount) => a.createdAt ?? a.updatedAt ?? now;
+  const updated = (a: SourceAccount) => a.updatedAt ?? a.createdAt ?? now;
   const active = (a: SourceAccount) => !!a.password && a.confirmed;
   const users = accounts.map((a) => ({
     id: a.id,
@@ -332,8 +337,8 @@ export function convertAccounts(accounts: SourceAccount[], now: string) {
     email_verified: String(active(a)),
     image: null,
     deactivated_at: a.banned ? now : null,
-    created_at: a.createdAt,
-    updated_at: a.updatedAt,
+    created_at: created(a),
+    updated_at: updated(a),
   }));
   // As Better Auth writes one when a password is set.
   const credentials = accounts.filter(active).map((a) => ({
@@ -348,8 +353,8 @@ export function convertAccounts(accounts: SourceAccount[], now: string) {
     refresh_token_expires_at: null,
     scope: null,
     password: a.password,
-    created_at: a.createdAt,
-    updated_at: a.updatedAt,
+    created_at: created(a),
+    updated_at: updated(a),
   }));
   return {
     rows: {
@@ -361,6 +366,8 @@ export function convertAccounts(accounts: SourceAccount[], now: string) {
     deactivated: count(accounts, (a) => a.banned),
     /** Their password is left behind, so they need a new link. */
     unconfirmed: count(accounts, (a) => !!a.password && !a.confirmed),
+    /** With no creation or update time of their own. */
+    undated: count(accounts, (a) => !a.createdAt || !a.updatedAt),
     /** Better Auth refuses to sign these in, whatever the password. */
     unusableEmails: count(emails, (email) => !z.email().safeParse(email).success),
   };

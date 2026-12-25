@@ -337,6 +337,9 @@ export async function copyData(request: CopyRequest): Promise<void> {
       'Accounts with a password but an unconfirmed email, which need a new link: ' +
         `${accounts.unconfirmed}.`,
     );
+    if (accounts.undated) {
+      log(`Accounts with a date missing, filled in by the copy: ${accounts.undated}.`);
+    }
     if (accounts.unusableEmails) {
       log(`Accounts whose address the sign-in page does not accept: ${accounts.unusableEmails}.`);
     }
