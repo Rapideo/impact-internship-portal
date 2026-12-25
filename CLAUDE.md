@@ -11,7 +11,7 @@ Next planned work, not yet specced: a video library fed by videos made with Prim
 
 ## Until cutover: what is live today
 
-This code is the new system: Vercel, Neon Postgres and Better Auth. **It is not live yet.** As of 2026-12-23 nothing exists in Vercel or Neon.
+This code is the new system: Vercel, Neon Postgres and Better Auth. **It is not live yet.** Since 2026-12-25 the Vercel project `impact-portal` and the Neon project `impact-portal-db` exist, for staging. Production there is empty.
 
 - **Live today:** `impact-portal-app.netlify.app`, on Netlify with the Supabase project `impact-prod`. Staging is `staging--impact-portal-app.netlify.app` on the Supabase project `impact-dev`. Both run the older code on `main`.
 - **To change the live site,** work from `origin/main`. Its own `CLAUDE.md` and docs describe that system. Do not use this file for it.
@@ -117,7 +117,7 @@ Branch `main`. GitHub: `https://github.com/Rapideo/impact-internship-portal.git`
 | Staging | Vercel custom environment `staging` | Neon branch `staging` |
 | Production | Vercel, from `main` | Neon branch `main` |
 
-- Vercel team `koehler-partners` (Pro), project `impact-portal`, region `iad1`. Neon is created through the Vercel Marketplace, in us-east-1, at 0.25 to 2 CU with scale-to-zero. Addresses and ids are set at Task 13. Follow `C:\Projects\vercel-neon-best-practices.md` and register the project there.
+- Vercel team `koehler-partners` (Pro), project `impact-portal`, region `iad1`. Neon is created through the Vercel Marketplace, in us-east-1, at 0.25 to 2 CU with scale-to-zero. Staging is `impact-portal-staging.vercel.app`; the production address is set at Task 14. Follow `C:\Projects\vercel-neon-best-practices.md` and register the project there.
 - **Previews have no database credentials, so a preview can never reach real data.** The server needs `DATABASE_POOL_URL` to start, so expect every page of a preview to fail. Review on staging.
 - **A build never touches a database.** Migrations, policies, seeds and accounts are applied by hand, per environment.
 - Every production write, paid resource and deletion needs Matt's approval at the time. Take a Neon snapshot before a production write.
@@ -129,7 +129,7 @@ Branch `main`. GitHub: `https://github.com/Rapideo/impact-internship-portal.git`
 
 ### Which database a script may touch
 
-`db/environments.ts` recognises a URL as `local`, `staging` or `production`, by local host name or Neon endpoint id. Anything else is `unknown` and refused. `NEON_ENDPOINTS` is empty until Task 13, so until then every remote database is refused. Put ids there, never URLs. Call `assertTarget` before connecting in every new script; never work around it.
+`db/environments.ts` recognises a URL as `local`, `staging` or `production`, by local host name or Neon endpoint id. Anything else is `unknown` and refused. `NEON_ENDPOINTS` holds the ids: put ids there, never URLs. Call `assertTarget` before connecting in every new script; never work around it.
 
 | Command | Uses | Runs on |
 |---|---|---|

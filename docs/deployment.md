@@ -5,12 +5,12 @@ For the pipeline in plain language, see `docs/cicd-overview.md`.
 
 ## Until cutover
 
-As of 2026-12-23 nothing exists in Vercel or Neon yet.
+Since 2026-12-25 the Vercel project `impact-portal` and the Neon project `impact-portal-db` exist, for staging. Production there is empty.
 
 | | Live today | After cutover |
 |---|---|---|
 | Production | `impact-portal-app.netlify.app`, database `impact-prod` | Vercel, Neon branch `main`; address set at Task 14 |
-| Staging | `staging--impact-portal-app.netlify.app`, database `impact-dev` | Vercel, Neon branch `staging`; address set at Task 13 |
+| Staging | `staging--impact-portal-app.netlify.app`, database `impact-dev` | `impact-portal-staging.vercel.app`, Neon branch `staging` |
 | Code | `main` | `feat/vercel-neon-migration`, merged at cutover |
 
 - To run or change the live site, use the docs on `main`: `git fetch origin`, then `git show origin/main:docs/deployment.md` and
@@ -137,7 +137,7 @@ Notes marked with a letter are under the steps.
    environments to connect, clear them all. (A)
 5. In the Vercel project, open Settings → Environment Variables. Check: no database variable in Production, Preview or Development.
    If there are any, take those environments off in the Neon resource, under Projects, and look again.
-6. In Neon, set the project default to 0.25 to 2 CU with scale-to-zero. Check: read the settings back.
+6. In Neon, set the project default and the compute of `main` to 0.25 to 2 CU with scale-to-zero. Both start at a fixed 1 CU. Check: read the settings back.
 7. In Neon, create the branch `staging` from the main branch.
 8. Reset the password of the `staging` branch. A new branch starts with its parent's password. Check: the two passwords differ.
 9. Put the endpoint ids (`ep-...`, without `-pooler`) in `NEON_ENDPOINTS` in `db/environments.ts`. Check each id twice against Neon:

@@ -7,11 +7,11 @@ export type DatabaseTarget = 'local' | 'staging' | 'production' | 'unknown';
 /**
  * Neon endpoint ids (`ep-…`, without `-pooler`), which cover both the direct and the
  * pooled host. Ids only, never a URL: this repo is public.
- * Empty until the Neon project exists, so until then every remote database is refused.
+ * Neon project `impact-portal-db`: staging is its branch `staging`, production its `main`.
  */
 const NEON_ENDPOINTS = {
-  staging: [] as string[],
-  production: [] as string[],
+  staging: ['ep-shy-cell-bm1kkiyv'],
+  production: ['ep-sparkling-sound-bmf3dya6'],
 };
 
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', 'host.docker.internal'];
