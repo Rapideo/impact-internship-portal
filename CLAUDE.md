@@ -117,7 +117,7 @@ Branch `main`. GitHub: `https://github.com/Rapideo/impact-internship-portal.git`
 | Staging | Vercel custom environment `staging` | Neon branch `staging` |
 | Production | Vercel, from `main` | Neon branch `main` |
 
-- Vercel team `koehler-partners` (Pro), project `impact-portal`, region `iad1`. Neon is created through the Vercel Marketplace, in us-east-1, at 0.25 to 2 CU with scale-to-zero. Staging is `impact-portal-staging.vercel.app`; the production address is set at Task 14. Follow `C:\Projects\vercel-neon-best-practices.md` and register the project there.
+- Vercel team `koehler-partners` (Pro), project `impact-portal`, region `iad1`. Neon is created through the Vercel Marketplace, in us-east-1, at 0.25 to 2 CU with scale-to-zero. Staging is `impact-portal-staging.vercel.app`; production will be `impact-portal-app.vercel.app` until the client chooses a domain. Follow `C:\Projects\vercel-neon-best-practices.md` and register the project there.
 - **Previews have no database credentials, so a preview can never reach real data.** The server needs `DATABASE_POOL_URL` to start, so expect every page of a preview to fail. Review on staging.
 - **A build never touches a database.** Migrations, policies, seeds and accounts are applied by hand, per environment.
 - Every production write, paid resource and deletion needs Matt's approval at the time. Take a Neon snapshot before a production write.

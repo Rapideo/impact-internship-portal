@@ -14,7 +14,8 @@ Plan: `docs/superpowers/plans/2026-12-22-vercel-neon-migration.md`. Runbook: `do
       its address opens to anyone without a Vercel login.
 - [ ] **Try the final export early** (Task 13): `pg_dump` of both Supabase projects, accounts included. Nobody has tried it yet, and the
       projects are deleted later on the strength of it.
-- [ ] **Decide the production address** (Matt, before Task 14). It is needed for `APP_URL`, the logo in emails, and the guides.
+- [x] **Decide the production address.** `impact-portal-app.vercel.app` for now (Matt, 2026-12-25), reserved in Vercel.
+- [ ] **Add the client's own domain** once they choose one. It changes `APP_URL`, the logo in emails, and the guides.
 - [ ] **Production cutover** (Task 14). Needs Matt's go-ahead.
 - [ ] **Update and re-render the guides** (Task 15). Their READMEs list what is out of date.
 - [ ] **Clean up 30 days after cutover** (Task 15). First check that nothing was added to `impact-prod` after the copy, and

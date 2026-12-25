@@ -9,7 +9,7 @@ Since 2026-12-25 the Vercel project `impact-portal` and the Neon project `impact
 
 | | Live today | After cutover |
 |---|---|---|
-| Production | `impact-portal-app.netlify.app`, database `impact-prod` | Vercel, Neon branch `main`; address set at Task 14 |
+| Production | `impact-portal-app.netlify.app`, database `impact-prod` | `impact-portal-app.vercel.app`, Neon branch `main` |
 | Staging | `staging--impact-portal-app.netlify.app`, database `impact-dev` | `impact-portal-staging.vercel.app`, Neon branch `staging` |
 | Code | `main` | `feat/vercel-neon-migration`, merged at cutover |
 
@@ -262,7 +262,8 @@ Notes:
 
 **Prepare**
 
-1. **GATE.** Agree the production address with Matt, and get his go-ahead to start.
+1. **GATE.** Get Matt's go-ahead to start. The production address is `impact-portal-app.vercel.app` (Matt, 2026-12-25), until the client
+   chooses a domain. Ask whether that has happened.
 2. Bring the branch up to date: `git fetch origin && git merge origin/main`.
 3. Change `EMAIL_LOGO_URL` in `app/emails/_layout.tsx` to the new address, and commit.
 4. Push to staging first. Wait until Vercel has started that build, then push to the PR:
@@ -282,7 +283,8 @@ Notes:
 9. Look for build hooks on the Netlify app site, and remove them with Matt's OK. They do nothing while builds are stopped, but once
    builds are on again they ignore the `ignore` line in `netlify.toml`.
 10. Check: the live site still answers.
-11. In Vercel, attach the production address to Production. Check: Vercel shows the domain as valid.
+11. In Vercel, check that the production address belongs to Production and is valid: it was reserved on 2026-12-25. Remove
+    `impact-portal-sage.vercel.app`, which Vercel added by itself, or redirect it.
 12. Set the Production variables as in Task 13, steps 17 to 19, with `--environment production`, the production address and the pooled
     URL of Neon's main branch. The secrets must be new ones, not staging's. For `SENTRY_DSN`, use the value the live site has today:
     Netlify's production settings, or Sentry's Client Keys. Without it, error reports stop.
