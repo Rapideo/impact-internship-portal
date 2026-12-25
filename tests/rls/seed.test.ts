@@ -151,6 +151,35 @@ describe('db:seed', { timeout: 30_000 }, () => {
     expect(await sql`SELECT 1 FROM public.employers WHERE id = ${OWN_EMPLOYER}`).toHaveLength(1);
   });
 
+  it('fails cleanly if the connection is gone before it can undo anything', async () => {
+    await seedDatabase(url.href);
+    const before = await accounts();
+    // Hangs up without a word, so there is nothing left to send the rollback to.
+    const proxy = createServer((near) => {
+      const far = connect(Number(url.port), url.hostname);
+      far.on('error', () => {}).pipe(near.on('error', () => {}));
+      near.on('data', (chunk) => {
+        if (!chunk.includes('insert into "cohorts"')) return far.write(chunk);
+        proxy.close();
+        near.destroy();
+        far.destroy();
+      });
+    });
+    await new Promise<void>((ready) => proxy.listen(0, '127.0.0.1', ready));
+    const viaProxy = new URL(url);
+    viaProxy.port = String((proxy.address() as AddressInfo).port);
+    const uncaught = vi.fn();
+    process.on('uncaughtException', uncaught);
+    try {
+      await expect(seedDatabase(viaProxy.href)).rejects.toThrow('cohorts');
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    } finally {
+      process.off('uncaughtException', uncaught);
+    }
+    expect(uncaught.mock.calls).toEqual([]);
+    expect(await accounts()).toEqual(before);
+  });
+
   it('reports the first error even if the connection is then lost', async () => {
     await seedDatabase(url.href);
     await addAccount(1, 'staff@example.com', { role: 'admin' });

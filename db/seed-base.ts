@@ -1,5 +1,5 @@
-import postgres from 'postgres';
-import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
+import pg from 'pg';
+import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { inArray, sql } from 'drizzle-orm';
 import { pgError } from '../app/lib/pg-error';
 import { assertTarget, SEED_TARGETS } from './environments';
@@ -16,7 +16,7 @@ import { planProfileRestore, type ProfileRow } from './profile-restore-plan';
 
 const EMPLOYER1_ID = '11111111-1111-1111-1111-111111111101';
 
-type Tx = Parameters<Parameters<PostgresJsDatabase<typeof schema>['transaction']>[0]>[0];
+type Tx = Parameters<Parameters<NodePgDatabase<typeof schema>['transaction']>[0]>[0];
 
 const LOCK_TIMEOUT = '55P03';
 
@@ -32,10 +32,13 @@ const DEVELOPMENT_ACCOUNTS: Record<string, Omit<ProfileRow, 'userId'>> = {
  */
 export async function seedDatabase(databaseUrl: string | undefined): Promise<void> {
   assertTarget(databaseUrl, SEED_TARGETS);
-  const client = postgres(databaseUrl, { max: 1 });
+  // Not `postgres`: when the connection drops, its rollback ends the whole process.
+  const client = new pg.Client({ connectionString: databaseUrl });
+  client.on('error', () => {}); // the query that needed the connection reports it
   let failure: unknown;
 
   try {
+    await client.connect();
     await drizzle(client, { schema }).transaction((tx) =>
       seed(tx).catch((err: unknown) => {
         failure = err;
@@ -53,7 +56,7 @@ export async function seedDatabase(databaseUrl: string | undefined): Promise<voi
       { cause },
     );
   } finally {
-    await client.end({ timeout: 5 }); // without a limit it waits forever once the connection is lost
+    await client.end();
   }
 }
 
