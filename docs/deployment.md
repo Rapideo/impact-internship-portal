@@ -189,6 +189,7 @@ Notes marked with a letter are under the steps.
 **Deploy**
 
 24. Push: `git push origin feat/vercel-neon-migration:vercel-staging`.
+    Push here before you push the commit to its own branch: Vercel ignores a commit it has already skipped.
 25. Read the build log to the end. This is the first real Vercel build of this code.
 26. Look at the deployment's environment in Vercel. If it says `staging`, go to step 28.
 27. If it says **Production**, deploy again with a new commit. Check: the new deployment says `staging`. (D)
@@ -391,9 +392,11 @@ It counts for new connections only. Check it through the **pooled** URL, as the 
 
 ```bash
 read -rsp 'Pooled URL: ' V; echo
-"/c/Program Files/PostgreSQL/18/bin/psql" "$V" -c 'SHOW statement_timeout' -c 'SELECT pg_sleep(25)'
+V="$V" node -e 'const c=new (require("pg").Client)(process.env.V);c.connect().then(()=>c.query("SHOW statement_timeout")).then(r=>{console.log(r.rows[0].statement_timeout);return c.query("SELECT pg_sleep(25)")}).then(()=>console.log("not stopped"),e=>console.log(e.message)).finally(()=>c.end())'
 unset V
 ```
+
+`psql` does not work here: on Windows it cannot check Neon's certificate with `sslmode=verify-full`.
 
 Expected: `20s`, then after 20 seconds `canceling statement due to statement timeout`. If it still shows `0`, the pooler is using older
 connections: wait a few minutes and try again.
